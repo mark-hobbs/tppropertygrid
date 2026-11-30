@@ -1,0 +1,152 @@
+{
+  "backend": "cuda",
+  "python": "3.13.9",
+  "numpy": "2.4.2",
+  "numba": "0.65.1",
+  "affinity": [
+    0,
+    1
+  ],
+  "numba_num_threads": "2",
+  "import_seconds": 0.3476558829424903,
+  "sizes": {
+    "1": {
+      "warmup": {
+        "seconds": 61.369013317045756,
+        "checksum": 4.171571870734088
+      },
+      "measurements": [
+        {
+          "seconds": 0.008561310009099543,
+          "checksum": 4.171571870734088
+        },
+        {
+          "seconds": 0.008339205058291554,
+          "checksum": 4.171571870734088
+        },
+        {
+          "seconds": 0.010929073090665042,
+          "checksum": 4.171571870734088
+        }
+      ]
+    },
+    "5": {
+      "warmup": {
+        "seconds": 0.12268857401795685,
+        "checksum": 103.07654179914564
+      },
+      "measurements": [
+        {
+          "seconds": 0.11500978306867182,
+          "checksum": 103.07654179914564
+        },
+        {
+          "seconds": 0.12246094807051122,
+          "checksum": 103.07654179914564
+        },
+        {
+          "seconds": 0.12321964593138546,
+          "checksum": 103.07654179914564
+        }
+      ]
+    },
+    "32": {
+      "warmup": {
+        "seconds": 0.20339771499857306,
+        "checksum": 4261.574515130578
+      },
+      "measurements": [
+        {
+          "seconds": 0.1987476620124653,
+          "checksum": 4261.574515130578
+        },
+        {
+          "seconds": 0.20861571095883846,
+          "checksum": 4261.574515130578
+        },
+        {
+          "seconds": 0.2101150640519336,
+          "checksum": 4261.574515130578
+        }
+      ]
+    },
+    "75": {
+      "warmup": {
+        "seconds": 0.4352849230635911,
+        "checksum": 23427.697788362988
+      },
+      "measurements": [
+        {
+          "seconds": 0.433560234028846,
+          "checksum": 23427.697788362988
+        },
+        {
+          "seconds": 0.4359204670181498,
+          "checksum": 23427.697788362988
+        },
+        {
+          "seconds": 0.4338145999936387,
+          "checksum": 23427.697788362988
+        }
+      ]
+    },
+    "150": {
+      "warmup": {
+        "seconds": 0.9736721139634028,
+        "checksum": 93704.1327317426
+      },
+      "measurements": [
+        {
+          "seconds": 0.8882093370193616,
+          "checksum": 93704.1327317426
+        },
+        {
+          "seconds": 0.9211479480145499,
+          "checksum": 93704.1327317426
+        },
+        {
+          "seconds": 0.8934021920431405,
+          "checksum": 93704.1327317426
+        }
+      ]
+    }
+  },
+  "numba_cuda": "0.30.2",
+  "profile": {
+    "gpu": {
+      "name": "NVIDIA A10G",
+      "driver_version": "595.71.05",
+      "compute_cap": "8.6",
+      "memory.total": "23028",
+      "power.limit": "300.00",
+      "pstate": "P0"
+    },
+    "side_length": 150,
+    "event_intervals": {
+      "upload": 2.054687976837158,
+      "allocate": 0.7731199860572815,
+      "temperature": 0.20377600193023682,
+      "flash": 959.3026733398438,
+      "properties": 12.590080261230469,
+      "mixture": 0.023615999147295952,
+      "readback": 0.30608001351356506,
+      "explicit_device_bytes": 15771328,
+      "upload_bytes": 471328,
+      "readback_bytes": 202500
+    },
+    "flash_registers_per_thread": 255,
+    "flash_local_bytes_per_thread": 15776,
+    "phase_counts": {
+      "1": 7813,
+      "2": 14687
+    },
+    "solver_status_counts": {
+      "0": 22500
+    },
+    "flash_iterations_p50_p99_max": [
+      21.0,
+      633.0,
+      5228.0
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "gpu": "NVIDIA A10G",
+  "grid": [
+    150,
+    150
+  ],
+  "empty_cache": {
+    "import_seconds": 0.33421574998646975,
+    "first_full_grid_seconds": 55.58484740497079,
+    "full_process_seconds_after_interpreter_start": 55.91906315495726,
+    "checksum": 93704.1327317426
+  },
+  "populated_cache": {
+    "import_seconds": 0.22713572101201862,
+    "first_full_grid_seconds": 1.6441573000047356,
+    "full_process_seconds_after_interpreter_start": 1.8712930210167542,
+    "checksum": 93704.1327317426
+  },
+  "kernels_loaded_from_disk": [
+    "temperature_kernel",
+    "flash_kernel",
+    "properties_kernel",
+    "mixture_kernel"
+  ]
+}

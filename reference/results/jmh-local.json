@@ -1,0 +1,53 @@
+[
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "com.equinor.neqsim.benchmark.longrun.PropertyTableBenchmark.tpPropertyGrid",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/tmp/tppropertygrid-deps/zulu17.60.17-ca-jdk17.0.16-linux_x64/bin/java",
+        "jvmArgs" : [
+            "-Xms512m",
+            "-Xmx2g"
+        ],
+        "jdkVersion" : "17.0.16",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "17.0.16+8-LTS",
+        "warmupIterations" : 1,
+        "warmupTime" : "1 ms",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 3,
+        "measurementTime" : "1 ms",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 40578.79928666667,
+            "scoreError" : 61457.65754053445,
+            "scoreConfidence" : [
+                -20878.85825386778,
+                102036.45682720112
+            ],
+            "scorePercentiles" : {
+                "0.0" : 38157.58129,
+                "50.0" : 39152.852206,
+                "90.0" : 44425.964364,
+                "95.0" : 44425.964364,
+                "99.0" : 44425.964364,
+                "99.9" : 44425.964364,
+                "99.99" : 44425.964364,
+                "99.999" : 44425.964364,
+                "99.9999" : 44425.964364,
+                "100.0" : 44425.964364
+            },
+            "scoreUnit" : "ms/op",
+            "rawData" : [
+                [
+                    44425.964364,
+                    39152.852206,
+                    38157.58129
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    }
+]

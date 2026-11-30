@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tppropertygrid"
+version = "0.1.0"
+description = "FP64 Peng–Robinson TP property grid for the NeqSim 3.30.0 benchmark"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26,<2.5", "numba==0.65.1"]
+
+[project.optional-dependencies]
+cuda = ["numba-cuda==0.30.2"]
+test = ["pytest>=8", "matplotlib>=3.9"]
+
+[tool.setuptools.packages.find]
+include = ["tppropertygrid*"]
+
+[tool.setuptools.package-data]
+tppropertygrid = ["data/*.json"]

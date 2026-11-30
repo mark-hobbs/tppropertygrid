@@ -1,0 +1,299 @@
+{
+  "cold": {
+    "cells": 22500,
+    "topology_mismatches": [],
+    "phase_count_mismatches": [],
+    "equivalent_with_swapped_phase_labels": [],
+    "beta_failures": 1,
+    "beta_max_abs": 0.5591476214724355,
+    "composition_failures": 1,
+    "composition_max_abs": 0.04686632680915759,
+    "reference_checksum": 93702.16445978255,
+    "checksum_delta": -0.023425769599271007,
+    "checksum_relative_delta": -2.5000243841032583e-07,
+    "checksum_budget": 0.12458051976824366,
+    "properties": {
+      "density": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 4.141684666023252,
+        "p99_abs": 3.18770503326957e-09,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "enthalpy": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.7413882636857068,
+        "p99_abs": 1.4647991122273891e-08,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "entropy": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.0025078045117747916,
+        "p99_abs": 3.623910505012854e-11,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "cp": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.026359710470832187,
+        "p99_abs": 5.681136006074881e-11,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "viscosity": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.0007129252721304116,
+        "p99_abs": 1.101410490589293e-12,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "conductivity": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.00022148227880360027,
+        "p99_abs": 2.60503958682261e-12,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "sound_speed": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 3.334986046466213,
+        "p99_abs": 1.7118093182943944e-08,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      }
+    },
+    "failed_cells": 1,
+    "failed_indices": [
+      [
+        41,
+        101
+      ]
+    ],
+    "failed_states": [
+      [
+        299.92852348993284,
+        169.78523489932886
+      ]
+    ]
+  },
+  "row": {
+    "cells": 22500,
+    "topology_mismatches": [],
+    "phase_count_mismatches": [],
+    "equivalent_with_swapped_phase_labels": [],
+    "beta_failures": 1,
+    "beta_max_abs": 0.44085134170257323,
+    "composition_failures": 1,
+    "composition_max_abs": 0.04686632779662414,
+    "reference_checksum": 93702.16445978255,
+    "checksum_delta": -0.023425769686582498,
+    "checksum_relative_delta": -2.500024393421238e-07,
+    "checksum_budget": 0.12458051976824366,
+    "properties": {
+      "density": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 4.141684666022911,
+        "p99_abs": 3.1670106181991046e-09,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "enthalpy": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.7413882636851667,
+        "p99_abs": 1.4647991122273891e-08,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "entropy": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.0025078045117732373,
+        "p99_abs": 3.623910505012854e-11,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "cp": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.026359710470848174,
+        "p99_abs": 5.689243742779102e-11,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "viscosity": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.0007129252721302312,
+        "p99_abs": 1.101410490589293e-12,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "conductivity": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 0.00022148227880443294,
+        "p99_abs": 2.60503958682261e-12,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      },
+      "sound_speed": {
+        "failures": 1,
+        "nonfinite": 0,
+        "max_abs": 3.3349860464671224,
+        "p99_abs": 1.7118093182943944e-08,
+        "worst_tp": [
+          299.92852348993284,
+          169.78523489932886
+        ]
+      }
+    },
+    "failed_cells": 1,
+    "failed_indices": [
+      [
+        41,
+        101
+      ]
+    ],
+    "failed_states": [
+      [
+        299.92852348993284,
+        169.78523489932886
+      ]
+    ]
+  },
+  "reverse": {
+    "cells": 22500,
+    "topology_mismatches": [],
+    "phase_count_mismatches": [],
+    "equivalent_with_swapped_phase_labels": [],
+    "beta_failures": 1,
+    "beta_max_abs": 4.824625206012456e-07,
+    "composition_failures": 0,
+    "composition_max_abs": 9.875147366500414e-10,
+    "reference_checksum": 93702.16445978255,
+    "checksum_delta": -1.4551915228366852e-10,
+    "checksum_relative_delta": -1.5529967010113848e-15,
+    "checksum_budget": 0.12458051976824366,
+    "properties": {
+      "density": {
+        "failures": 0,
+        "nonfinite": 0,
+        "max_abs": 1.4006161563884234e-08,
+        "p99_abs": 4.2012686662928035e-11,
+        "worst_tp": [
+          294.22382550335567,
+          168.11409395973155
+        ]
+      },
+      "enthalpy": {
+        "failures": 0,
+        "nonfinite": 0,
+        "max_abs": 9.724089977680705e-09,
+        "p99_abs": 6.265452157094633e-11,
+        "worst_tp": [
+          304.4922818791946,
+          146.38926174496643
+        ]
+      },
+      "entropy": {
+        "failures": 0,
+        "nonfinite": 0,
+        "max_abs": 3.193512121413278e-11,
+        "p99_abs": 1.8365309273348984e-13,
+        "worst_tp": [
+          304.4922818791946,
+          146.38926174496643
+        ]
+      },
+      "cp": {
+        "failures": 0,
+        "nonfinite": 0,
+        "max_abs": 2.2696911017305865e-10,
+        "p99_abs": 3.9305003696198994e-13,
+        "worst_tp": [
+          311.33791946308725,
+          176.46979865771812
+        ]
+      },
+      "viscosity": {
+        "failures": 0,
+        "nonfinite": 0,
+        "max_abs": 2.5639698697510482e-12,
+        "p99_abs": 1.0479742074131726e-14,
+        "worst_tp": [
+          294.22382550335567,
+          168.11409395973155
+        ]
+      },
+      "conductivity": {
+        "failures": 0,
+        "nonfinite": 0,
+        "max_abs": 4.2597869676086475e-12,
+        "p99_abs": 1.9556301023015576e-14,
+        "worst_tp": [
+          304.4922818791946,
+          146.38926174496643
+        ]
+      },
+      "sound_speed": {
+        "failures": 0,
+        "nonfinite": 0,
+        "max_abs": 2.1757841750513762e-08,
+        "p99_abs": 5.815820713905732e-11,
+        "worst_tp": [
+          311.33791946308725,
+          176.46979865771812
+        ]
+      }
+    },
+    "failed_cells": 1,
+    "failed_indices": [
+      [
+        41,
+        101
+      ]
+    ],
+    "failed_states": [
+      [
+        299.92852348993284,
+        169.78523489932886
+      ]
+    ]
+  }
+}

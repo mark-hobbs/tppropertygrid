@@ -1,0 +1,185 @@
+{
+  "host": {
+    "Architecture": "x86_64",
+    "Model name": "AMD EPYC 7R32",
+    "CPU(s)": "4",
+    "Core(s) per socket": "2",
+    "Thread(s) per core": "2",
+    "Hypervisor vendor": "KVM"
+  },
+  "benchmark_jar_sha256": "7e23fa801b4f2895bf7d881239784b824fbd04081bc9b80b8f9f0f369073c196",
+  "sources_jar_sha256": "23adb87abd5a61ad75a01e6ff4672ac4e46da2b87c1fa78209b6b260566e5eb8",
+  "java_checksum": 93702.16445978255,
+  "recorded_jvm_flags": [
+    "-Xms512m",
+    "-Xmx2g"
+  ],
+  "profile_note": "Stage timings were collected under concurrent local verification. JFR sampling was a separate invocation.",
+  "stage_profile": {
+    "traversal_checksum": 93702.16445978255,
+    "construct_ns": 3922972036,
+    "flash_ns": 50838349725,
+    "thermo_ns": 509519304,
+    "physical_ns": 5722077101,
+    "interface_ns": 8723168,
+    "assembly_ns": 342186483
+  },
+  "iteration_counts": {
+    "3": 121,
+    "4": 58,
+    "5": 198,
+    "6": 420,
+    "7": 571,
+    "8": 600,
+    "9": 678,
+    "11": 2313,
+    "12": 2405,
+    "13": 3414,
+    "14": 2569,
+    "15": 1131,
+    "16": 920,
+    "17": 552,
+    "18": 412,
+    "19": 415,
+    "20": 61,
+    "21": 434,
+    "22": 402,
+    "23": 388,
+    "24": 426,
+    "25": 12,
+    "26": 409,
+    "27": 324,
+    "28": 278,
+    "29": 221,
+    "30": 4,
+    "31": 220,
+    "32": 170,
+    "33": 132,
+    "34": 130,
+    "35": 2,
+    "36": 113,
+    "37": 93,
+    "38": 79,
+    "39": 65,
+    "40": 5,
+    "41": 64,
+    "42": 32,
+    "43": 31,
+    "44": 21,
+    "45": 4,
+    "46": 48,
+    "47": 18,
+    "48": 20,
+    "49": 11,
+    "50": 117,
+    "51": 1389
+  },
+  "smallest_active_beta": {
+    "index": [
+      41,
+      101,
+      0
+    ],
+    "beta": 5.184127653758673e-07
+  },
+  "highest_flash_iterations": {
+    "index": [
+      0,
+      76
+    ],
+    "iterations": 51
+  },
+  "replayed_cells": [
+    {
+      "index": [
+        41,
+        100
+      ],
+      "T_K": 299.92852348993284,
+      "P_bar": 168.11409395973155,
+      "serial": {
+        "beta_gas": 0.4337664046407737,
+        "Z_gas": 0.5443891908741416,
+        "iterations": 15
+      },
+      "cold": {
+        "beta_gas": 0.4337664046413952,
+        "Z_gas": 0.544389190874151,
+        "iterations": 15
+      },
+      "row": {
+        "beta_gas": 0.4337664046413952,
+        "Z_gas": 0.544389190874151,
+        "iterations": 15
+      },
+      "reverse": {
+        "beta_gas": 0.4337664046407737,
+        "Z_gas": 0.5443891908741416,
+        "iterations": 15
+      }
+    },
+    {
+      "index": [
+        41,
+        101
+      ],
+      "T_K": 299.92852348993284,
+      "P_bar": 169.78523489932886,
+      "serial": {
+        "beta_gas": 5.184127653758673e-07,
+        "Z_gas": 0.565404416402419,
+        "iterations": 40
+      },
+      "cold": {
+        "beta_gas": 0.5591481398852008,
+        "Z_gas": 0.5919347007552729,
+        "iterations": 50
+      },
+      "row": {
+        "beta_gas": 0.44085186011533856,
+        "Z_gas": 0.5495122195277811,
+        "iterations": 50
+      },
+      "reverse": {
+        "beta_gas": 3.595024478718019e-08,
+        "Z_gas": 0.5654044159078334,
+        "iterations": 50
+      }
+    },
+    {
+      "index": [
+        41,
+        102
+      ],
+      "T_K": 299.92852348993284,
+      "P_bar": 171.45637583892616,
+      "serial": {
+        "beta_gas": 0.5512034486332646,
+        "Z_gas": 0.5894088467493279,
+        "iterations": 39
+      },
+      "cold": {
+        "beta_gas": 0.5512034466178454,
+        "Z_gas": 0.5894088468406542,
+        "iterations": 40
+      },
+      "row": {
+        "beta_gas": 0.5512034445810343,
+        "Z_gas": 0.5894088469329545,
+        "iterations": 39
+      },
+      "reverse": {
+        "beta_gas": 0.5512034450974486,
+        "Z_gas": 0.5894088469094735,
+        "iterations": 41
+      }
+    }
+  ],
+  "stage_profile_jvm_flags": [
+    "-Xmx2g"
+  ],
+  "jmh_cpu_affinity": [
+    1,
+    3
+  ]
+}

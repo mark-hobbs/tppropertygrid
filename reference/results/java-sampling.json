@@ -1,0 +1,95 @@
+{
+  "samples": 4841,
+  "stages": {
+    "uncategorized": 14,
+    "construction": 127,
+    "flash": 4460,
+    "methane_reference": 22,
+    "physical_init": 118,
+    "diffusion": 31,
+    "thermo_init": 52,
+    "getters": 17
+  },
+  "top_methods": [
+    [
+      "TPmultiflash.stabilityAnalysis",
+      567
+    ],
+    [
+      "EosMixingRuleHandler$ClassicSRK.calcAiT",
+      557
+    ],
+    [
+      "EosMixingRuleHandler$ClassicSRK.calcAi",
+      544
+    ],
+    [
+      "ComponentEos.diffaT",
+      419
+    ],
+    [
+      "PhaseEos.molarVolume",
+      306
+    ],
+    [
+      "EosMixingRuleHandler$ClassicSRK.getkij",
+      228
+    ],
+    [
+      "EosMixingRuleHandler$ClassicSRK.calcATT",
+      168
+    ],
+    [
+      "LUDecompositionAlt_DDRM.decompose",
+      165
+    ],
+    [
+      "EosMixingRuleHandler$ClassicSRK.calcA",
+      154
+    ],
+    [
+      "ComponentEos.logfugcoefdN",
+      140
+    ],
+    [
+      "Flash.amplifiedKStabilityRetry",
+      128
+    ],
+    [
+      "Flash.stabilityAnalysis",
+      118
+    ],
+    [
+      "Phase.init",
+      111
+    ],
+    [
+      "SystemThermo.initAnalytic",
+      69
+    ],
+    [
+      "CharacterDataLatin1.toLowerCase",
+      66
+    ],
+    [
+      "SystemThermo.getPhase",
+      62
+    ],
+    [
+      "StringLatin1.regionMatchesCI",
+      58
+    ],
+    [
+      "FdLibm$Hypot.compute",
+      53
+    ],
+    [
+      "PhaseEos.init",
+      53
+    ],
+    [
+      "ComponentEos.Finit",
+      46
+    ]
+  ]
+}

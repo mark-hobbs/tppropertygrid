@@ -1,0 +1,430 @@
+"""CUDA TP flash for the dry, 20-component classic PR benchmark."""
+import math
+
+from numba import cuda, float64
+
+from .cuda_cache import kernel_specification
+from .cuda_math import phase_into
+from .flash import FLASH_LIMIT, GAS, INVALID_ROOT, OIL, OK, STABILITY_LIMIT
+from .model import B, OMEGA, PC, R, TC
+
+COMPONENTS = 20
+
+
+@cuda.jit(device=True)
+def total(values):
+    result = 0.0
+    for i in range(COMPONENTS):
+        result += values[i]
+    return result
+
+
+@cuda.jit(device=True)
+def max_abs(values):
+    largest = 0.0
+    for i in range(COMPONENTS):
+        value = abs(values[i])
+        if not math.isfinite(value):
+            return math.inf
+        largest = max(largest, value)
+    return largest
+
+
+@cuda.jit(device=True)
+def max_difference(a, b):
+    largest = 0.0
+    for i in range(COMPONENTS):
+        largest = max(largest, abs(a[i] - b[i]))
+    return largest
+
+
+@cuda.jit(device=True)
+def extrapolation(change, previous):
+    norm, dot = 0.0, 0.0
+    for i in range(COMPONENTS):
+        norm += previous[i] * previous[i]
+        dot += change[i] * previous[i]
+    if norm == 0:
+        return 1.0
+    ratio = dot / norm
+    return 1 / (1 - min(0.98, ratio)) if 0.3 < ratio < 1 else 1.0
+
+
+@cuda.jit(device=True)
+def solve_pivoted(jacobian, direction):
+    """Solve the small Newton system in the calling thread's private scratch."""
+    for i in range(COMPONENTS):
+        pivot = i
+        for j in range(i + 1, COMPONENTS):
+            if abs(jacobian[j, i]) > abs(jacobian[pivot, i]):
+                pivot = j
+        if abs(jacobian[pivot, i]) < 1e-13 or not math.isfinite(jacobian[pivot, i]):
+            return False
+        if pivot != i:
+            for k in range(i, COMPONENTS):
+                jacobian[i, k], jacobian[pivot, k] = jacobian[pivot, k], jacobian[i, k]
+            direction[i], direction[pivot] = direction[pivot], direction[i]
+        for j in range(i + 1, COMPONENTS):
+            scale = jacobian[j, i] / jacobian[i, i]
+            for k in range(i + 1, COMPONENTS):
+                jacobian[j, k] -= scale * jacobian[i, k]
+            direction[j] -= scale * direction[i]
+    for i in range(COMPONENTS - 1, -1, -1):
+        for j in range(i + 1, COMPONENTS):
+            direction[i] -= jacobian[i, j] * direction[j]
+        direction[i] /= jacobian[i, i]
+    return True
+
+
+@cuda.jit(device=True)
+def rachford_rice(feed, k):
+    left, right = 0.0, 0.0
+    for i in range(COMPONENTS):
+        term = feed[i] * (k[i] - 1)
+        left += term
+        right += term / k[i]
+    if left <= 0:
+        return 0.0
+    if right >= 0:
+        return 1.0
+    beta, lo, hi = 0.5, 0.0, 1.0
+    for _ in range(64):
+        f, slope = 0.0, 0.0
+        for i in range(COMPONENTS):
+            delta = k[i] - 1
+            term = delta / (1 + beta * delta)
+            f += feed[i] * term
+            slope -= feed[i] * term * term
+        if abs(f) < 2e-15 or hi - lo < 2e-15:
+            break
+        if f > 0:
+            lo = beta
+        else:
+            hi = beta
+        candidate = beta - f / slope
+        beta = candidate if lo < candidate < hi else (lo + hi) * 0.5
+    return beta
+
+
+@cuda.jit(device=True)
+def split_residual(T, P, feed, log_k, aij, pure, y, x, residual):
+    k = cuda.local.array(COMPONENTS, float64)
+    for i in range(COMPONENTS):
+        k[i] = math.exp(log_k[i])
+    beta = rachford_rice(feed, k)
+    for i in range(COMPONENTS):
+        x[i] = feed[i] / (1 + beta * (k[i] - 1))
+        y[i] = x[i] * k[i]
+    sum_x, sum_y = total(x), total(y)
+    for i in range(COMPONENTS):
+        x[i] /= sum_x
+        y[i] /= sum_y
+    # k is dead after normalization and becomes scratch for vapor fugacities.
+    zl, _, _ = phase_into(T, P, x, aij, pure, -1, residual)
+    zv, _, _ = phase_into(T, P, y, aij, pure, 1, k)
+    for i in range(COMPONENTS):
+        residual[i] = residual[i] - k[i] - log_k[i]
+    return beta, zv, zl
+
+
+@cuda.jit(device=True)
+def split_newton(T, P, feed, log_k, aij, pure, change, error, trial_y, trial_x, trial, residual):
+    jacobian = cuda.local.array((COMPONENTS, COMPONENTS), float64)
+    direction = cuda.local.array(COMPONENTS, float64)
+    for i in range(COMPONENTS):
+        trial[i] = log_k[i]
+        direction[i] = -change[i]
+    for j in range(COMPONENTS):
+        trial[j] = log_k[j] + 1e-6
+        split_residual(T, P, feed, trial, aij, pure, trial_y, trial_x, residual)
+        trial[j] = log_k[j]
+        for i in range(COMPONENTS):
+            jacobian[i, j] = (residual[i] - change[i]) * 1e6
+    if not solve_pivoted(jacobian, direction):
+        return False
+    step = 1.0
+    for _ in range(6):
+        for i in range(COMPONENTS):
+            trial[i] = log_k[i] + step * direction[i]
+        beta, _, _ = split_residual(T, P, feed, trial, aij, pure, trial_y, trial_x, residual)
+        if 0 < beta < 1 and max_abs(residual) < 0.5 * error:
+            return True
+        step *= 0.5
+    return False
+
+
+@cuda.jit(device=True)
+def split(T, P, feed, seed, aij, pure, y, x):
+    log_k = cuda.local.array(COMPONENTS, float64)
+    previous = cuda.local.array(COMPONENTS, float64)
+    change = cuda.local.array(COMPONENTS, float64)
+    trial_y = cuda.local.array(COMPONENTS, float64)
+    trial_x = cuda.local.array(COMPONENTS, float64)
+    trial = cuda.local.array(COMPONENTS, float64)
+    residual = cuda.local.array(COMPONENTS, float64)
+    for i in range(COMPONENTS):
+        log_k[i] = seed[i]
+        previous[i] = 0.0
+    for iteration in range(1, 801):
+        beta, zv, zl = split_residual(T, P, feed, log_k, aij, pure, y, x, change)
+        if not (math.isfinite(zl) and math.isfinite(zv)):
+            return beta, zv, zl, iteration, INVALID_ROOT
+        error = max_abs(change)
+        if error < 2e-11:
+            if 1e-10 < beta < 1 - 1e-10 and max_difference(x, y) > 1e-6:
+                return beta, zv, zl, iteration, OK
+            break
+        if iteration % 20 == 0 and 0 < beta < 1 and error < 1e-3:
+            if split_newton(T, P, feed, log_k, aij, pure, change, error, trial_y, trial_x, trial, residual):
+                for i in range(COMPONENTS):
+                    log_k[i] = trial[i]
+                    previous[i] = 0.0
+                continue
+        step = 1.0
+        if iteration % 5 == 0 and 0 < beta < 1:
+            trial_step = min(12.0, extrapolation(change, previous))
+            if trial_step > 1:
+                for i in range(COMPONENTS):
+                    trial[i] = log_k[i] + trial_step * change[i]
+                trial_beta, _, _ = split_residual(T, P, feed, trial, aij, pure, trial_y, trial_x, residual)
+                if (0 < trial_beta < 1 and max_abs(residual) < error
+                        and max_difference(trial_x, trial_y) > 0.25 * max_difference(x, y)):
+                    step = trial_step
+        for i in range(COMPONENTS):
+            log_k[i] += step * change[i]
+            previous[i] = change[i]
+    return beta, zv, zl, iteration, FLASH_LIMIT
+
+
+@cuda.jit(device=True)
+def stability_residual(T, P, log_w, potential, aij, pure, x, residual):
+    for i in range(COMPONENTS):
+        x[i] = math.exp(log_w[i])
+    w_total = total(x)
+    for i in range(COMPONENTS):
+        x[i] /= w_total
+    phase_into(T, P, x, aij, pure, 0, residual)
+    for i in range(COMPONENTS):
+        residual[i] = potential[i] - residual[i] - log_w[i]
+
+
+@cuda.jit(device=True)
+def stability_newton(T, P, x, potential, aij, pure, error, candidate, residual):
+    log_w = cuda.local.array(COMPONENTS, float64)
+    base = cuda.local.array(COMPONENTS, float64)
+    direction = cuda.local.array(COMPONENTS, float64)
+    jacobian = cuda.local.array((COMPONENTS, COMPONENTS), float64)
+    for i in range(COMPONENTS):
+        log_w[i] = math.log(x[i])
+    stability_residual(T, P, log_w, potential, aij, pure, candidate, base)
+    for j in range(COMPONENTS):
+        original = log_w[j]
+        log_w[j] += 1e-6
+        stability_residual(T, P, log_w, potential, aij, pure, candidate, residual)
+        log_w[j] = original
+        for i in range(COMPONENTS):
+            jacobian[i, j] = (residual[i] - base[i]) * 1e6
+    for i in range(COMPONENTS):
+        direction[i] = -base[i]
+    if not solve_pivoted(jacobian, direction):
+        return False
+    step = 1.0
+    for _ in range(6):
+        for i in range(COMPONENTS):
+            candidate[i] = math.exp(log_w[i] + step * direction[i])
+        w_total = total(candidate)
+        for i in range(COMPONENTS):
+            candidate[i] /= w_total
+        phase_into(T, P, candidate, aij, pure, 0, residual)
+        for i in range(COMPONENTS):
+            residual[i] = math.exp(potential[i] - residual[i])
+        w_total = total(residual)
+        for i in range(COMPONENTS):
+            residual[i] = residual[i] / w_total - candidate[i]
+        if max_abs(residual) < 0.5 * error and max_difference(candidate, x) < 0.025:
+            return True
+        step *= 0.5
+    return False
+
+
+@cuda.jit(device=True)
+def minimize_tpd(T, P, x, potential, aij, pure, gradient, direction, candidate):
+    radius = 1.0
+    for iteration in range(1, 6001):
+        phase_into(T, P, x, aij, pure, 0, gradient)
+        distance = 0.0
+        for i in range(COMPONENTS):
+            gradient[i] = math.log(x[i]) + gradient[i] - potential[i]
+            distance += x[i] * gradient[i]
+        upper = 50.0
+        for i in range(COMPONENTS):
+            direction[i] = x[i] * (distance - gradient[i])
+            if direction[i] < 0:
+                upper = min(upper, -0.95 * x[i] / direction[i])
+        size = max_abs(direction)
+        if size < 5e-11:
+            return distance, iteration, True
+        step = min(radius, upper)
+        improved = False
+        for _ in range(20):
+            for i in range(COMPONENTS):
+                candidate[i] = x[i] + step * direction[i]
+            phase_into(T, P, candidate, aij, pure, 0, gradient)
+            value = 0.0
+            for i in range(COMPONENTS):
+                value += candidate[i] * (math.log(candidate[i]) + gradient[i] - potential[i])
+            if value < distance - 1e-15:
+                for i in range(COMPONENTS):
+                    x[i] = candidate[i]
+                radius = min(50.0, step * 1.5)
+                improved = True
+                break
+            step *= 0.5
+        if not improved:
+            return distance, iteration, size < 1e-6
+    return distance, iteration, False
+
+
+@cuda.jit(device=True)
+def stability(T, P, potential, x, aij, pure):
+    previous = cuda.local.array(COMPONENTS, float64)
+    change = cuda.local.array(COMPONENTS, float64)
+    trial = cuda.local.array(COMPONENTS, float64)
+    norm = total(x)
+    for i in range(COMPONENTS):
+        x[i] /= norm
+        previous[i] = 0.0
+    for iteration in range(1, 501):
+        z, _, _ = phase_into(T, P, x, aij, pure, 0, trial)
+        if not math.isfinite(z):
+            return math.nan, iteration, False
+        for i in range(COMPONENTS):
+            trial[i] = math.exp(potential[i] - trial[i])
+        norm = total(trial)
+        for i in range(COMPONENTS):
+            trial[i] /= norm
+            change[i] = trial[i] - x[i]
+        error = max_abs(change)
+        if error < 5e-11:
+            for i in range(COMPONENTS):
+                x[i] = trial[i]
+            return -math.log(norm), iteration, True
+        step = 1.0
+        if iteration % 5 == 0:
+            step = extrapolation(change, previous)
+            for i in range(COMPONENTS):
+                if change[i] < 0:
+                    step = min(step, -0.9 * x[i] / change[i])
+        if iteration % 20 == 0 and error < 1e-3:
+            if stability_newton(T, P, x, potential, aij, pure, error, trial, change):
+                for i in range(COMPONENTS):
+                    x[i] = trial[i]
+                    previous[i] = 0.0
+                continue
+            # Newton used change as scratch. Reconstruct the substitution step.
+            phase_into(T, P, x, aij, pure, 0, trial)
+            for i in range(COMPONENTS):
+                trial[i] = math.exp(potential[i] - trial[i])
+            norm = total(trial)
+            for i in range(COMPONENTS):
+                change[i] = trial[i] / norm - x[i]
+        for i in range(COMPONENTS):
+            x[i] += step * change[i]
+            previous[i] = change[i]
+    distance, descent_iterations, done = minimize_tpd(T, P, x, potential, aij, pure, trial, change, previous)
+    return distance, iteration + descent_iterations, done
+
+
+@cuda.jit(device=True)
+def store_split(state, beta, y, x, zv, zl, fraction, composition, roots, identity):
+    if zv < zl:
+        beta, y, x, zv, zl = 1 - beta, x, y, zl, zv
+    fraction[0, state], fraction[1, state] = beta, 1 - beta
+    roots[0, state], roots[1, state] = zv, zl
+    identity[0, state], identity[1, state] = GAS, OIL
+    for i in range(COMPONENTS):
+        composition[0, i, state], composition[1, i, state] = y[i], x[i]
+
+
+@cuda.jit(device=True)
+def flash_state(state, T, P, feed, aij, pure, tc_extrema, fraction, composition, roots, identity):
+    potential = cuda.local.array(COMPONENTS, float64)
+    z, _, b = phase_into(T, P, feed, aij, pure, 0, potential)
+    if not math.isfinite(z):
+        return 0, 0, INVALID_ROOT
+    seed = cuda.local.array(COMPONENTS, float64)
+    wilson = cuda.local.array(COMPONENTS, float64)
+    y = cuda.local.array(COMPONENTS, float64)
+    x = cuda.local.array(COMPONENTS, float64)
+    trial = cuda.local.array(COMPONENTS, float64)
+    for i in range(COMPONENTS):
+        seed[i] = math.log(pure[i, PC] / P) + 5.373 * (1 + pure[i, OMEGA]) * (1 - pure[i, TC] / T)
+        wilson[i] = math.exp(seed[i])
+        potential[i] += math.log(feed[i])
+    iterations = 0
+    beta_seed = rachford_rice(feed, wilson)
+    if 0 < beta_seed < 1:
+        beta, zv, zl, elapsed, status = split(T, P, feed, seed, aij, pure, y, x)
+        iterations += elapsed
+        if status == OK:
+            store_split(state, beta, y, x, zv, zl, fraction, composition, roots, identity)
+            return 2, iterations, OK
+    converged, unstable = True, False
+    for i_trial in range(4):
+        if i_trial == 0:
+            for i in range(COMPONENTS):
+                trial[i] = feed[i] / wilson[i]
+        elif i_trial == 1:
+            for i in range(COMPONENTS):
+                trial[i] = feed[i] * wilson[i]
+        else:
+            for i in range(COMPONENTS):
+                trial[i] = feed[i] * 0.01
+            trial[tc_extrema[i_trial - 2]] += 0.99
+        distance, elapsed, done = stability(T, P, potential, trial, aij, pure)
+        iterations += elapsed
+        converged = converged and done
+        if distance < -1e-10 and done:
+            unstable = True
+            trial_z, _, _ = phase_into(T, P, trial, aij, pure, 0, seed)
+            sign = 1 if trial_z > z else -1
+            for scale in (1.0, 1.1, 0.9):
+                for i in range(COMPONENTS):
+                    seed[i] = math.log(trial[i] / feed[i]) * sign * scale
+                beta, zv, zl, elapsed, status = split(T, P, feed, seed, aij, pure, y, x)
+                iterations += elapsed
+                if status == OK:
+                    store_split(state, beta, y, x, zv, zl, fraction, composition, roots, identity)
+                    return 2, iterations, OK
+    if unstable or not converged:
+        return 0, iterations, FLASH_LIMIT if unstable else STABILITY_LIMIT
+    fraction[0, state] = 1.0
+    roots[0, state] = z
+    identity[0, state] = GAS if z * R * T / P > 1.75 * b else OIL
+    for i in range(COMPONENTS):
+        composition[0, i, state] = feed[i]
+    return 1, iterations, OK
+
+
+def _build_flash_kernel(specification):
+    @cuda.jit(fastmath=False, cache=True)
+    def flash_kernel(T, P, matrix_indices, attraction, feed, pure, tc_extrema,
+                     count, fraction, composition, roots, identity, iterations, status):
+        state = cuda.grid(1)
+        if state >= T.size:
+            return
+        for slot in range(2):
+            fraction[slot, state] = 0.0
+            roots[slot, state] = math.nan
+            identity[slot, state] = -1
+            for i in range(specification[0]):
+                composition[slot, i, state] = math.nan
+        count[state], iterations[state], status[state] = flash_state(
+            state, T[state], P[state], feed, attraction[matrix_indices[state], 0], pure,
+            tc_extrema, fraction, composition, roots, identity,
+        )
+
+    return flash_kernel
+
+
+flash_kernel = _build_flash_kernel(kernel_specification(COMPONENTS))

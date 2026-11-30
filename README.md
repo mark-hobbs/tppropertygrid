@@ -1,93 +1,84 @@
-# tppropertygrid
+# NeqSim TP property grid
 
+This repository contains an offline FP64 Python implementation of the 20-component classic Peng–Robinson well-fluid benchmark from NeqSim 3.30.0. It includes a pinned Java reference, compiled serial and parallel CPU solvers, and a Numba CUDA backend for the full grid.
 
+## Run the CPU port
 
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab-master.nvidia.com/mhobbs/tppropertygrid.git
-git branch -M main
-git push -uf origin main
+```sh
+python -m pip install -e '.[test]'
+python -m pytest -q
 ```
 
-## Integrate with your tools
+```python
+from tppropertygrid import evaluate_tp_batch, load_model, property_grid
 
-- [ ] [Set up project integrations](https://gitlab-master.nvidia.com/mhobbs/tppropertygrid/-/settings/integrations)
+checksum = property_grid(pressures=5, temperatures=5)
+grid = property_grid(pressures=7, temperatures=3, diagnostics=True, backend="parallel")
+gpu_checksum = property_grid(backend="cuda")
+batch = evaluate_tp_batch(load_model(), [280., 380.], [40., 150.])
+```
 
-## Collaborate with your team
+`property_grid` uses temperature-major order, including the grid endpoints. The property columns are density (kg/m³), enthalpy (kJ/kg), entropy and Cp (kJ/(kg K)), viscosity (cP), conductivity (W/(m K)), and sound speed (m/s). The result also holds phase count, identity, fractions, composition, Z, iteration count, status, and auxiliary diagnostics.
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+`evaluate_tp_batch` broadcasts its K and bar-absolute inputs to a common shape. It returns the results at the original indices. The phase axis has two slots. Gas is encoded as 0, oil as 1, and an inactive slot as −1. `BatchResult.checksum` reports the index and cause of a solver failure.
 
-## Test and Deploy
+## Java reference and differential checks
 
-Use the built-in continuous integration in GitLab.
+```sh
+git clone https://github.com/equinor/neqsim-benchmark.git
+git -C neqsim-benchmark checkout 300ee17e2bb9fe0c811e7a12e15a178c1f1f3b76
+reference/run.sh neqsim-benchmark
+python -m reference.validate_port reference/fixtures/5x5.npz
+NUMBA_NUM_THREADS=2 python -m reference.validate_port reference/fixtures/150x150.npz --backend parallel
+```
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+Regeneration requires Java 17, Maven, and the Python test dependencies. The script runs the original single-thread JMH benchmark separately from the exporter. The compressed fixtures include the serial phase map and detailed phase diagnostics. The full-grid composition array lives in `150x150-composition.npz` beside `150x150.npz` to fit the remote's file limit. The validation and benchmark tools load both archives together. The model pack records hashes of the release JAR and component and interaction data. [Model pack](tppropertygrid/data/model-v1.json) · [Java phase map](reference/results/java-phase-map.png)
 
-***
+The exported 22,500 contributions sum in Java order to **93702.16445978255**, exactly the uninstrumented Java checksum. The 5 × 5 Java sweep agrees across the tested initialization modes. The cold-start export clones an unflashed fluid for each cell. On the smoke grid, its raw export is identical to constructing the fixture anew for each cell. On the full grid, the phase count agrees everywhere. All three alternative traversal modes breach at least one numerical tolerance at index **[41, 101]**, 299.9285 K and 169.7852 bar. The gas fraction is about 5.18 × 10⁻⁷ in the serial sweep, 0.559 after a cold start, 0.441 after a row reset, and 3.60 × 10⁻⁸ in the reversed pressure sweep. Replaying the serial prefix reproduced the original result. Strict Java parity requires preserving the affected predecessor sequence or agreeing on a canonical near-critical endpoint. [History comparison](reference/results/150x150-history.json) · [Exact predecessor replay](reference/results/java-run.json)
 
-# Editing this README
+The forked Java benchmark averaged **40.58 s/grid** over three local measurements on one physical AMD EPYC 7R32 core. JFR attributed 4,460 of 4,841 execution samples to flash or stability. This is a local CPU baseline. [JMH data](reference/results/jmh-local.json) · [JFR summary](reference/results/java-sampling.json)
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## Full CUDA grid
 
-## Suggestions for a good README
+```sh
+python -m pip install -e '.[cuda,test]'
+python -m pytest -q
+NUMBA_NUM_THREADS=2 python -m reference.validate_port reference/fixtures/150x150.npz --backend cuda --compare-cpu
+python -m reference.benchmark_cpu --backend cuda --cuda-profile
+```
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+Use `backend="cuda"` with either `property_grid` or `evaluate_tp_batch`. The CUDA backend accepts the 20-component classic PR model and requires an accessible CUDA device for nonempty batches. It prepares temperature-dependent PR mixing matrices, runs TP flash and stability with private state scratch, evaluates caloric properties, PFCT transport and binary diffusion, and assembles all seven mixture properties on the device. The scalar API reads back the contributions and status flags, then sums the contributions in Java order. Diagnostic calls also read back the phase and auxiliary arrays.
 
-## Name
-Choose a self-explaining name for your project.
+All 22,500 benchmark states finished on the A10G with zero unresolved failures and zero CPU fallback. The strict comparison with the parallel CPU solver passed at every cell. The CUDA checksum is **93704.1327317426**, within **1.9 × 10⁻¹⁰** of the CPU checksum. Strict Java acceptance still flags the same 35 cells as the CPU solver. The standalone CUDA solver uses independent state initialization. The Java sweep's history-dependent cell still needs to be reconciled for strict Java parity. [Full-grid acceptance and CPU comparison](reference/results/cuda-full-acceptance.json) · [Java property differences](reference/results/150x150-cuda-java.png)
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+The warm 150 × 150 CUDA checksum call took **0.89 s** at the median of three measurements. The original uncached first call took **61.4 s**, including context creation and JIT compilation. The separate CUDA event profile recorded **959 ms** in flash and **12.6 ms** in phase property evaluation. [Timing and memory breakdown](reference/results/cuda-full-times.json)
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+The full-grid kernels use Numba's on-disk cache. A fresh process can reuse kernels compiled on a compatible device and software stack when its cache directory is writable and retained. Kernel cache keys include the package source revision, so edits to the shared equations trigger recompilation. In a fresh-process comparison on the A10G, the first full grid took **55.6 s** with an empty cache and **1.64 s** with the cache populated. Both calls returned the same checksum. [Startup measurements](reference/results/cuda-cache-startup.json) To measure an empty-cache run without affecting an existing cache, set `NUMBA_CACHE_DIR` to a new temporary directory for the benchmark.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+## CUDA phase evaluation
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```sh
+python -m pip install -e '.[cuda,test]'
+python -m pytest tests/test_cuda_phase.py -q
+NUMBA_ENABLE_CUDASIM=1 python -m pytest tests/test_cuda_phase.py -q
+python -m reference.benchmark_cuda_phase
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+The CUDA kernel evaluates Z and log fugacity coefficients for supplied compositions, with one thread per phase state and fast math disabled. Both CUDA tests passed on the host NVIDIA A10G. With prescribed root branches, the kernel matched Z for all **37,185 active phases** from the Java grid within **4.03 × 10⁻¹³**. The largest absolute log-fugacity difference from the CPU evaluator was **3.09 × 10⁻¹³**. The diagnostic inputs were renormalized, with a maximum original composition-sum error of 4.25 × 10⁻¹². Launches with 64 and 128 threads per block returned bitwise identical arrays.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+On generated inputs, the median time for 22,500 prescribed phases was **1.75 ms** between CUDA events with resident buffers and **6.88 ms** for the synchronous call including transfers. Strict Java parity and NeqSim caller integration remain open. [A10G validation and timing samples](reference/results/a10g-phase.json)
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+A same-host comparison timed the CPU and A10G on the same generated phase inputs. At 22,500 phases, the two-thread CPU process medians ranged from **7.84 to 13.36 ms**, and the synchronous GPU medians ranged from **6.68 to 8.48 ms**. The paired wall-time speedups across three fresh processes ranged from **1.16× to 1.58×**. The CPU rebuilt one mixing matrix per temperature on each call and reused it across pressures. [Paired CPU and A10G samples](reference/results/a10g-phase-cpu-comparison.json)
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+## Full-grid CPU acceptance
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+The parallel CPU run returned all 22,500 states with zero unresolved solver failures. The strict Java comparison flags 35 cells. Thirty agree after exchanging the gas and oil labels. Two differ in phase count, and three more differ in the equilibrium split, including the history-dependent cell. All seven mixture properties pass at 22,497 cells. The CPU checksum is 93704.13273174241, a difference of about 1.9683 against a tolerance budget of 0.1246. [Full-grid report](reference/results/cpu-full-parallel.json) · [Property differences](reference/results/150x150-python.png)
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+Both one-phase Java disagreements admit a lower-Gibbs two-phase CPU solution. The largest CPU log-fugacity mismatch across a coexistence split is 2.00 × 10⁻¹¹, and the maximum feed-balance residual is 4.44 × 10⁻¹⁶. The one-thread and two-thread CPU runs produced the same checksum and differential results. [Serial report](reference/results/cpu-full-serial.json)
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+```sh
+NUMBA_NUM_THREADS=1 python -m reference.benchmark_cpu --backend cpu
+NUMBA_NUM_THREADS=2 python -m reference.benchmark_cpu --backend parallel
+```
 
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+The local warm CPU medians for 150 × 150 were **5.72 s** with one thread and **3.37 s** with two. These timings measure the independent CPU solver, which still fails strict full-grid acceptance. [Serial samples](reference/results/cpu-serial-times.json) · [Parallel samples](reference/results/cpu-parallel-times.json)
