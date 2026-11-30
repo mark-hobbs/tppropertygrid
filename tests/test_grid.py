@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from reference.check import compare
-from tppropertygrid import evaluate_tp_batch, load_model, property_grid
+from tppropertygrid import PropertyGrid, SystemPrEos, ThermodynamicOperations, evaluate_tp_batch, load_model, property_grid
 from tppropertygrid.eos import attraction, cubic_extrema, phase, phase_caloric
 from tppropertygrid.model import R
 from tppropertygrid.transport import phase_diffusion, pfct
@@ -47,6 +47,25 @@ def test_state_validation(model):
     with pytest.raises(ValueError, match="Unknown batch backend"):
         evaluate_tp_batch(model, 300.0, 50.0, backend="gpu")
     assert property_grid(-1, 5) == 0.0
+
+
+def test_object_api_and_phase_views(model):
+    operations = ThermodynamicOperations(SystemPrEos(model))
+    grid = PropertyGrid(operations)
+    table = grid.evaluate(pressures=1, temperatures=1, diagnostics=True)
+    scalar = operations.evaluate_tp_batch(table.temperature[0, 0], table.pressure[0, 0])
+
+    assert scalar.checksum == table.checksum == grid.evaluate(pressures=1, temperatures=1)
+    np.testing.assert_array_equal(scalar.properties, table.properties[0, 0])
+    assert [phase.label for phase in scalar.phases_at()] == ["gas", "oil"]
+    for slot, phase in enumerate(table.phases_at(0, 0)):
+        assert phase.beta == table.beta[0, 0, slot]
+        assert phase.z == table.z[0, 0, slot]
+        assert np.shares_memory(phase.composition, table.composition[0, 0, slot])
+        assert not phase.composition.flags.writeable
+    assert table.composition.flags.writeable
+    with pytest.raises(IndexError):
+        table.phases_at(0)
 
 
 def test_cubic_nearly_coincident_roots():

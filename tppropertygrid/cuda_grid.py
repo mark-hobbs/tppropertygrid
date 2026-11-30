@@ -11,6 +11,7 @@ from .cuda_math import (
 )
 from .flash import GAS, NONFINITE_PROPERTY, OK
 from .model import A, ALPHA_M, TC
+from .results import BatchResult
 
 # A phase record holds the inputs needed by mixture assembly. Its layout keeps
 # adjacent states contiguous for every field.
@@ -166,6 +167,16 @@ def _build_mixture_kernel(specification):
 
 
 mixture_kernel = _build_mixture_kernel(kernel_specification(7))
+
+
+class CudaBackend:
+    def evaluate(self, model, temperature, pressure):
+        arrays = run_cuda(temperature.ravel(), pressure.ravel(), model, diagnostics=True)
+        return BatchResult._from_flat_arrays(temperature, pressure, arrays)
+
+    def checksum_inputs(self, model, temperature, pressure):
+        contributions, status = run_cuda(temperature.ravel(), pressure.ravel(), model, diagnostics=False)
+        return contributions, status.reshape(temperature.shape)
 
 
 def run_cuda(t, p, model, *, diagnostics, threads=64, timings=None):

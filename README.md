@@ -21,6 +21,20 @@ batch = evaluate_tp_batch(load_model(), [280., 380.], [40., 150.])
 
 `evaluate_tp_batch` broadcasts its K and bar-absolute inputs to a common shape. It returns the results at the original indices. The phase axis has two slots. Gas is encoded as 0, oil as 1, and an inactive slot as −1. `BatchResult.checksum` reports the index and cause of a solver failure.
 
+For repeated calculations, configure the fluid and execution backend once. `SystemPrEos` corresponds to the configured NeqSim fluid, and `ThermodynamicOperations` runs the TP flash and property evaluation. Each input state starts independently.
+
+```python
+from tppropertygrid import PropertyGrid, SystemPrEos, ThermodynamicOperations, load_model
+
+fluid = SystemPrEos(load_model())
+ops = ThermodynamicOperations(fluid, backend="parallel")
+batch = ops.evaluate_tp_batch([280., 380.], [40., 150.])
+phases = batch.phases_at(0)
+grid = PropertyGrid(ops).evaluate(pressures=7, temperatures=3, diagnostics=True)
+```
+
+Each phase view exposes its label, mole fraction `beta`, composition and compressibility factor `z`. Use `grid.phases_at(row, column)` for a grid or `result.phases_at()` for a scalar TP solve. The `evaluate_tp_batch` and `property_grid` functions are convenience wrappers for the same operations.
+
 ## Java and Python benchmark notebook
 
 Follow the Java setup in [benchmark.ipynb](benchmark.ipynb), then sync and launch it from the repository root.

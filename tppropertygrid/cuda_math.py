@@ -3,7 +3,7 @@ from types import FunctionType
 
 from numba import cuda
 
-from . import eos, transport
+from . import eos, physicalproperties
 
 
 def device_equation(function, **device_dependencies):
@@ -19,19 +19,19 @@ cubic_z = cuda.jit(device=True, fastmath=False)(eos.cubic_solver(cubic_roots))
 phase_into = device_equation(eos.phase_into, cubic_z=cubic_z)
 phase_caloric = device_equation(eos.phase_caloric)
 
-methane_volume = device_equation(transport.methane_volume, cubic_z=cubic_z)
-dilute = device_equation(transport.dilute)
-dense = device_equation(transport.dense)
+methane_volume = device_equation(physicalproperties.methane_volume, cubic_z=cubic_z)
+dilute = device_equation(physicalproperties.dilute)
+dense = device_equation(physicalproperties.dense)
 reference_transport = device_equation(
-    transport.reference_transport, methane_volume=methane_volume, dilute=dilute, dense=dense,
+    physicalproperties.reference_transport, methane_volume=methane_volume, dilute=dilute, dense=dense,
 )
-low_pressure_viscosity = device_equation(transport.low_pressure_viscosity, dilute=dilute, dense=dense)
-conductivity_alpha = device_equation(transport.conductivity_alpha)
+low_pressure_viscosity = device_equation(physicalproperties.low_pressure_viscosity, dilute=dilute, dense=dense)
+conductivity_alpha = device_equation(physicalproperties.conductivity_alpha)
 pfct = device_equation(
-    transport.pfct, methane_volume=methane_volume, reference_transport=reference_transport,
+    physicalproperties.pfct, methane_volume=methane_volume, reference_transport=reference_transport,
     low_pressure_viscosity=low_pressure_viscosity, conductivity_alpha=conductivity_alpha,
 )
-pure_viscosity = device_equation(transport.pure_viscosity)
-gas_binary_diffusion = device_equation(transport.gas_binary_diffusion)
-liquid_diffusion_inputs = device_equation(transport.liquid_diffusion_inputs)
-liquid_binary_diffusion = device_equation(transport.liquid_binary_diffusion)
+pure_viscosity = device_equation(physicalproperties.pure_viscosity)
+gas_binary_diffusion = device_equation(physicalproperties.gas_binary_diffusion)
+liquid_diffusion_inputs = device_equation(physicalproperties.liquid_diffusion_inputs)
+liquid_binary_diffusion = device_equation(physicalproperties.liquid_binary_diffusion)
