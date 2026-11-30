@@ -26,11 +26,11 @@ batch = evaluate_tp_batch(load_model(), [280., 380.], [40., 150.])
 Follow the Java setup in [benchmark.ipynb](benchmark.ipynb), then sync and launch it from the repository root.
 
 ```sh
-uv sync --extra notebook
+uv sync --extra notebook --extra cuda
 uv run --no-sync jupyter lab benchmark.ipynb
 ```
 
-For CUDA, sync with `uv sync --extra notebook --extra cuda`. The notebook defaults to serial Python CPU, and its configuration cell can also enable parallel CPU or CUDA. One Python kernel runs the pinned Java JMH benchmark and the Python port on the same 150 × 150 grid, then compares warm timings and checksums. Allow several minutes for the Java runs.
+The notebook includes saved results for the pinned Java JMH benchmark and the serial CPU, parallel CPU, and CUDA Python backends on the same 150 × 150 grid. For a CPU-only run, sync with `uv sync --extra notebook` and remove `"cuda"` from `python_backends` in the configuration cell. Allow several minutes for the Java runs.
 
 ## Java reference and differential checks
 
