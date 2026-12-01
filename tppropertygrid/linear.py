@@ -1,4 +1,5 @@
 """Small dense linear solve for flash Newton corrections."""
+
 import math
 
 import numpy as np

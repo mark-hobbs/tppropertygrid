@@ -1,4 +1,5 @@
 """Stability trials and a safeguarded two-phase TP flash for dry classic PR."""
+
 import math
 
 import numpy as np
@@ -59,14 +60,18 @@ def stability(T, P, potential, guess, aij, pure, preference):
                 if change[i] < 0:
                     step = min(step, -0.9 * x[i] / change[i])
         if iteration % 20 == 0 and error < 1e-3:
-            recovered, candidate = stability_newton(T, P, x, potential, aij, pure, preference, error)
+            recovered, candidate = stability_newton(
+                T, P, x, potential, aij, pure, preference, error
+            )
             if recovered:
                 x = candidate
                 previous[:] = 0
                 continue
         x += step * change
         previous = change
-    distance, candidate, descent_iterations, done = minimize_tpd(T, P, x, potential, aij, pure)
+    distance, candidate, descent_iterations, done = minimize_tpd(
+        T, P, x, potential, aij, pure
+    )
     return distance, candidate, iteration + descent_iterations, done
 
 
@@ -119,7 +124,9 @@ def stability_newton(T, P, x, potential, aij, pure, preference, error):
     for i in range(n):
         perturbed = log_w.copy()
         perturbed[i] += 1e-6
-        derivative = stability_residual(T, P, perturbed, potential, aij, pure, preference)
+        derivative = stability_residual(
+            T, P, perturbed, potential, aij, pure, preference
+        )
         jacobian[:, i] = (derivative - base) * 1e6
     direction = -base
     if not solve_pivoted(jacobian, direction):
@@ -202,9 +209,14 @@ def split(T, P, feed, log_k, aij, pure):
             trial_step = min(12.0, extrapolation(change, previous))
             if trial_step > 1:
                 seed = log_k + trial_step * change
-                trial_beta, trial_y, trial_x, _, _, trial_change = split_residual(T, P, feed, seed, aij, pure)
-                if (0 < trial_beta < 1 and np.max(np.abs(trial_change)) < error
-                        and np.max(np.abs(trial_x - trial_y)) > 0.25 * np.max(np.abs(x - y))):
+                trial_beta, trial_y, trial_x, _, _, trial_change = split_residual(
+                    T, P, feed, seed, aij, pure
+                )
+                if (
+                    0 < trial_beta < 1
+                    and np.max(np.abs(trial_change)) < error
+                    and np.max(np.abs(trial_x - trial_y)) > 0.25 * np.max(np.abs(x - y))
+                ):
                     step = trial_step
         log_k = log_k + step * change
         previous = change
@@ -219,7 +231,9 @@ def phase_type(T, P, z, x, pure):
 @njit(cache=True)
 def flash(T, P, feed, aij, pure):
     """Return phase fractions, compositions, Z, identities, iteration count and status."""
-    log_k = np.log(pure[:, PC] / P) + 5.373 * (1 + pure[:, OMEGA]) * (1 - pure[:, TC] / T)
+    log_k = np.log(pure[:, PC] / P) + 5.373 * (1 + pure[:, OMEGA]) * (
+        1 - pure[:, TC] / T
+    )
     z, logphi, _, _ = phase(T, P, feed, aij, pure, 0)
     vapor_fraction = np.zeros(2)
     compositions = np.full((2, feed.size), np.nan)
@@ -251,15 +265,19 @@ def flash(T, P, feed, aij, pure):
         else:
             guess = feed * 0.01
             guess[np.argmin(pure[:, TC])] += 0.99
-        distance, candidate, elapsed, stable_trial = stability(T, P, potential, guess, aij, pure, 0)
+        distance, candidate, elapsed, stable_trial = stability(
+            T, P, potential, guess, aij, pure, 0
+        )
         iterations += elapsed
         converged = converged and stable_trial
         if distance < -1e-10 and stable_trial:
             unstable = True
             trial_z, _, _, _ = phase(T, P, candidate, aij, pure, 0)
             seed = np.log(candidate / feed) * (1 if trial_z > z else -1)
-            for scale in (1., 1.1, 0.9):
-                beta, y, x, zv, zl, elapsed, status = split(T, P, feed, seed * scale, aij, pure)
+            for scale in (1.0, 1.1, 0.9):
+                beta, y, x, zv, zl, elapsed, status = split(
+                    T, P, feed, seed * scale, aij, pure
+                )
                 iterations += elapsed
                 if status == OK:
                     return finish_split(beta, y, x, zv, zl, iterations)

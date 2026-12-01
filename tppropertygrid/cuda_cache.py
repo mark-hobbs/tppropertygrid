@@ -1,4 +1,5 @@
 """Cache keys for CUDA kernels that call equations in other source files."""
+
 from hashlib import sha256
 from importlib.resources import files
 

@@ -15,13 +15,17 @@ def test_prescribed_compositions_on_cuda():
     from tppropertygrid.cuda_phase import evaluate_phases_cuda
 
     model = load_model()
-    temperatures = np.array([253.15, 253.15, 300., 423.15])
-    pressures = np.array([1., 1., 100., 250.])
+    temperatures = np.array([253.15, 253.15, 300.0, 423.15])
+    pressures = np.array([1.0, 1.0, 100.0, 250.0])
     branches = [-1, 1, 0, 0]
     compositions = np.tile(model.feed, (len(temperatures), 1))
     for threads in (2, 32):
-        z, phi = evaluate_phases_cuda(model, temperatures, pressures, compositions, branches, threads=threads)
-        for i, (t, p, x, branch) in enumerate(zip(temperatures, pressures, compositions, branches)):
+        z, phi = evaluate_phases_cuda(
+            model, temperatures, pressures, compositions, branches, threads=threads
+        )
+        for i, (t, p, x, branch) in enumerate(
+            zip(temperatures, pressures, compositions, branches)
+        ):
             matrix = attraction(t, model.pure, model.interaction)[0]
             expected_z, expected_phi, *_ = phase(t, p, x, matrix, model.pure, branch)
             np.testing.assert_allclose(z[i], expected_z, rtol=1e-11, atol=1e-12)
@@ -35,13 +39,18 @@ def test_cuda_against_java_two_phase_cell():
     from tppropertygrid.cuda_phase import evaluate_phases_cuda
 
     fixtures = Path(__file__).resolve().parents[1] / "reference" / "fixtures"
-    with (np.load(fixtures / "5x5.npz") as reference,
-          gzip.open(fixtures / "5x5-serial-phases.tsv.gz", "rt") as samples):
+    with (
+        np.load(fixtures / "5x5.npz") as reference,
+        gzip.open(fixtures / "5x5-serial-phases.tsv.gz", "rt") as samples,
+    ):
         t = np.full(2, reference["temperature"][0, 0])
         p = np.full(2, reference["pressure"][0, 0])
         x = reference["composition"][0, 0]
-        expected_phi = [np.array(row.split()[21:41], dtype=float)
-                        for row in samples if row.startswith("0\t0\t")]
+        expected_phi = [
+            np.array(row.split()[21:41], dtype=float)
+            for row in samples
+            if row.startswith("0\t0\t")
+        ]
         z, phi = evaluate_phases_cuda(load_model(), t, p, x, [1, -1])
         np.testing.assert_allclose(z, reference["z"][0, 0], atol=2e-12, rtol=0)
         np.testing.assert_allclose(phi, expected_phi, atol=2e-11, rtol=0)
