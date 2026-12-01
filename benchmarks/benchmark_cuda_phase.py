@@ -76,6 +76,9 @@ def validate(model, fixture):
 
 
 def gpu_info():
+    device_uuid = cuda.get_current_device().uuid
+    if isinstance(device_uuid, bytes):
+        device_uuid = device_uuid.decode()
     fields = (
         "name",
         "driver_version",
@@ -87,7 +90,7 @@ def gpu_info():
     output = subprocess.check_output(
         [
             "nvidia-smi",
-            "--id=0",
+            f"--id={device_uuid}",
             "--query-gpu=" + ",".join(fields),
             "--format=csv,noheader,nounits",
         ],

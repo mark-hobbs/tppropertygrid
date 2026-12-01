@@ -85,6 +85,13 @@ The exported 22,500 contributions sum in Java order to **93702.16445978255**, ex
 
 The forked Java benchmark averaged **40.58 s/grid** over three local measurements on one physical AMD EPYC 7R32 core. JFR attributed 4,460 of 4,841 execution samples to flash or stability. This is a local CPU baseline. [JMH data](benchmarks/results/jmh-local.json) · [JFR summary](benchmarks/results/java-sampling.json)
 
+## Remote GPU cluster
+
+For Slurm/Pyxis clusters, use `bash cluster/run.sh prepare`, then `smoke` and
+`bench`. The runner saves CUDA startup and warm timings, CPU baselines, hardware
+metadata and validation reports. See [cluster setup](cluster/README.md) for
+allocation overrides and an optional prebuilt dependency image.
+
 ## Full CUDA grid
 
 ```sh
@@ -100,6 +107,46 @@ All 22,500 benchmark states finished on the A10G with zero unresolved failures a
 The warm 150 × 150 CUDA checksum call took **0.89 s** at the median of three measurements. The original uncached first call took **61.4 s**, including context creation and JIT compilation. The separate CUDA event profile recorded **959 ms** in flash and **12.6 ms** in phase property evaluation. [Timing and memory breakdown](benchmarks/results/cuda-full-times.json)
 
 The full-grid kernels use Numba's on-disk cache. A fresh process can reuse kernels compiled on a compatible device and software stack when its cache directory is writable and retained. Kernel cache keys include the package source revision, so edits to the shared equations trigger recompilation. In a fresh-process comparison on the A10G, the first full grid took **55.6 s** with an empty cache and **1.64 s** with the cache populated. Both calls returned the same checksum. [Startup measurements](benchmarks/results/cuda-cache-startup.json) To measure an empty-cache run without affecting an existing cache, set `NUMBA_CACHE_DIR` to a new temporary directory for the benchmark.
+
+## Future Optimisations
+
+The A10G profile attributes about **98% of the recorded CUDA stage time** on
+the 150 × 150 grid to `flash_kernel`. The changes below target that kernel.
+Potential speedups still need to be measured on a GPU. [CUDA event timings](benchmarks/results/cuda-full-times.json#L125)
+
+1. **Exploit sparse Peng–Robinson binary interactions.** The fugacity calculation
+   evaluates a dense 20 × 20 attraction matrix-vector product. The bundled model
+   has 122 nonzero binary interaction coefficients out of 400. Compute the
+   ideal-mixing contribution with one dot product, then apply the sparse
+   corrections. A local numerical check across all 37,185 active fixture phases
+   found a maximum relative difference of 1.2 × 10⁻¹⁵ in the matrix-vector
+   product. The changed summation order still needs full flash validation.
+   [Fugacity calculation](tppropertygrid/eos.py#L110) · [Mixing matrix construction](tppropertygrid/cuda_grid.py#L28)
+2. **Reuse solver evaluations.** Carry the accepted gradient from the
+   tangent-plane-distance line search into the next iteration to save an EOS
+   evaluation. Pass the initial Wilson K values and Rachford–Rice solution into
+   the first split residual, which currently recomputes them. The Wilson
+   estimates bracketed a split for 20,645 of the 22,500 benchmark states in a
+   local calculation. [Line search](tppropertygrid/cuda_flash.py#L274) · [Wilson initialisation](tppropertygrid/cuda_flash.py#L389) · [Split residual](tppropertygrid/cuda_flash.py#L111)
+3. **Move expensive recovery into a second kernel.** Try compacting the states
+   that need recovery into a second launch and writing their results back at
+   their original grid indices. In a local parallel CPU run, 342 states exceeded
+   500 iterations, accounted for 18% of recorded iterations and appeared in 117
+   of 704 contiguous 32-state groups. Use GPU counters to check warp imbalance
+   and whether the common path uses fewer registers and less local memory.
+   [Stability recovery](tppropertygrid/cuda_flash.py#L343) · [A10G kernel resource usage](benchmarks/results/cuda-full-times.json#L137)
+4. **Reduce the cost of Newton Jacobians.** The split Jacobian rebuilds 20
+   residuals, each evaluating the EOS for both phases. For the stability
+   Jacobian, a perturbation changes one unnormalised component, so the
+   matrix-vector product can reuse the base product and one matrix column.
+   Measure how often Newton runs before investing in an analytic Jacobian.
+   [Split Newton](tppropertygrid/cuda_flash.py#L132) · [Stability Newton](tppropertygrid/cuda_flash.py#L235)
+
+Benchmark the sparse EOS calculation and reused solver evaluations independently
+on the same GPU. Compare the warm end-to-end median and `flash_kernel` duration.
+Keep FP64 and the existing convergence criteria, then check full-grid CPU
+parity, solver status and the near-critical recovery cases.
+[Full-grid validation](benchmarks/validate_port.py#L116) · [Near-critical tests](tests/test_cuda_grid.py#L78)
 
 ## CUDA phase evaluation
 
