@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 from numba import cuda, float64
+from numpy.typing import NDArray
 
 from .cuda_cache import kernel_specification
 from .cuda_flash import COMPONENTS, flash_kernel
@@ -16,7 +17,7 @@ from .cuda_math import (
     pure_viscosity,
 )
 from .flash import GAS, NONFINITE_PROPERTY, OK
-from .model import A, ALPHA_M, TC
+from .model import A, ALPHA_M, TC, Model
 from .results import FlashedStates
 
 # A phase record holds the inputs needed by mixture assembly. Its layout keeps
@@ -239,7 +240,12 @@ mixture_kernel = _build_mixture_kernel(kernel_specification(7))
 
 
 class CudaBackend:
-    def flash(self, model, temperature, pressure):
+    def flash(
+        self,
+        model: Model,
+        temperature: NDArray[np.float64],
+        pressure: NDArray[np.float64],
+    ) -> FlashedStates:
         read_phases, init_properties = _flash_cuda(
             temperature.ravel(), pressure.ravel(), model
         )

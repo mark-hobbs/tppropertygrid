@@ -2,9 +2,11 @@
 
 import numpy as np
 from numba import njit, prange
+from numpy.typing import NDArray
 
 from .eos import attraction, phase_caloric
 from .flash import GAS, NONFINITE_PROPERTY, OK, flash
+from .model import Model
 from .physicalproperties import pfct, phase_diffusion
 from .results import FlashedStates
 
@@ -14,7 +16,12 @@ class CpuBackend:
         self._flash = _parallel_flash if parallel else _serial_flash
         self._properties = _parallel_properties if parallel else _serial_properties
 
-    def flash(self, model, temperature, pressure):
+    def flash(
+        self,
+        model: Model,
+        temperature: NDArray[np.float64],
+        pressure: NDArray[np.float64],
+    ) -> FlashedStates:
         t_flat, p_flat = temperature.ravel(), pressure.ravel()
         temperatures, inverse = np.unique(t_flat, return_inverse=True)
         matrices = _temperature_terms(temperatures, model.pure, model.interaction)

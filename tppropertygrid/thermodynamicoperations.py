@@ -3,6 +3,7 @@
 import numpy as np
 
 from ._cpu import CpuBackend
+from .backend import FlashBackend
 from .model import Model
 from .results import BatchResult
 from .thermo import SystemPrEos, _validate_input
@@ -15,6 +16,7 @@ class ThermodynamicOperations:
 
     def __init__(self, system: SystemPrEos, *, backend="cpu"):
         self.system = system
+        self._backend: FlashBackend
         if backend in ("cpu", "parallel"):
             self._backend = CpuBackend(parallel=backend == "parallel")
         elif backend == "cuda":

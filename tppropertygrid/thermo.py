@@ -2,10 +2,14 @@
 
 from dataclasses import dataclass
 import operator
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .model import Model
+
+if TYPE_CHECKING:
+    from .backend import FlashBackend
 
 
 class SystemPrEos:
@@ -41,7 +45,7 @@ class SystemPrEos:
         self._result = None
         self._checksum = None
 
-    def _flash(self, backend):
+    def _flash(self, backend: "FlashBackend") -> None:
         temperature, pressure = np.broadcast_arrays(self._temperature, self._pressure)
         self._flashed = backend.flash(self.model, temperature, pressure)
         self._result = None
