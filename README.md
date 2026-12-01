@@ -49,7 +49,7 @@ git clone https://github.com/equinor/neqsim-benchmark.git neqsim-benchmark
 git -C neqsim-benchmark checkout --detach 300ee17e2bb9fe0c811e7a12e15a178c1f1f3b76
 ```
 
-The runner builds from that checkout when the default JAR is absent or when you set `jar=None`. At other resolutions, the Java runner compiles a small JMH entry point that calls the same NeqSim grid function with the selected dimensions. This uses `javac` and the JMH 1.37 annotation processor. Maven fetches the processor if it is missing from the local Maven repository. Launch JupyterLab from the repository root and run all cells.
+The runner builds from that checkout when the default JAR is absent or when you set `jar=None`. At other resolutions, the Java runner compiles a small JMH entry point that calls the same NeqSim grid function with the selected dimensions. This requires a Java 17 JDK, including `javac`. The runner reuses the JMH 1.37 annotation processor from the local Maven repository (`MAVEN_REPOSITORY` overrides its location), or downloads it directly from Maven Central, verifies its checksum, and caches it in `reference-output/jmh`. Maven is only needed to build the reference JAR. For offline custom-size runs, populate the processor cache first. Launch JupyterLab from the repository root and run all cells.
 
 ```sh
 uv sync --extra notebook --extra cuda

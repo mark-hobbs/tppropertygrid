@@ -2,15 +2,16 @@
 
 from dataclasses import dataclass
 from functools import cached_property
+import hashlib
 import json
 import operator
 import os
 from pathlib import Path
-import shutil
 from statistics import median
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.request import urlopen
 
 REPO = Path(__file__).resolve().parents[1]
 REFERENCE_OUTPUT = REPO / "reference-output"
@@ -18,6 +19,7 @@ DEFAULT_JAR = REFERENCE_OUTPUT / "benchmarks.jar"
 BENCHMARK_COMMIT = "300ee17e2bb9fe0c811e7a12e15a178c1f1f3b76"
 GRID_SIZE = 150
 JMH_VERSION = "1.37"
+JMH_PROCESSOR_SHA256 = "6a5604b5b804e0daca1145df1077609321687734a8b49387e49f10557c186c77"
 JVM_ARGS = ("-Xms512m", "-Xmx2g")
 
 
@@ -93,7 +95,7 @@ def _build_jar(java_home):
     return checkout / "target" / "benchmarks.jar"
 
 
-def _jmh_processor(java_home):
+def _jmh_processor():
     artifact = "jmh-generator-annprocess"
     repository = Path(
         os.environ.get("MAVEN_REPOSITORY", Path.home() / ".m2/repository")
@@ -103,23 +105,34 @@ def _jmh_processor(java_home):
         repository
         / f"org/openjdk/jmh/{artifact}/{JMH_VERSION}/{artifact}-{JMH_VERSION}.jar"
     )
-    if not processor.is_file():
-        if shutil.which("mvn") is None:
-            raise FileNotFoundError(
-                f"Install Maven to fetch the JMH annotation processor, or place it at {processor}."
-            )
-        env = {**os.environ, "JAVA_HOME": java_home} if java_home else None
-        _command_output(
-            [
-                "mvn",
-                "-B",
-                f"-Dmaven.repo.local={repository}",
-                "dependency:get",
-                f"-Dartifact=org.openjdk.jmh:{artifact}:{JMH_VERSION}",
-                "-Dtransitive=false",
-            ],
-            env=env,
-        )
+    if processor.is_file():
+        return processor
+
+    processor = REFERENCE_OUTPUT / "jmh" / processor.name
+    if processor.is_file():
+        return processor
+
+    url = (
+        "https://repo.maven.apache.org/maven2/org/openjdk/jmh/"
+        f"{artifact}/{JMH_VERSION}/{processor.name}"
+    )
+    print(f"Downloading the JMH {JMH_VERSION} annotation processor…", flush=True)
+    try:
+        with urlopen(url, timeout=30) as response:
+            data = response.read()
+    except OSError as exc:
+        raise RuntimeError(
+            f"Could not download the JMH annotation processor from {url}. "
+            f"Check network access or place the JAR at {processor} "
+            f"(or in the Maven repository at {repository})."
+        ) from exc
+    if hashlib.sha256(data).hexdigest() != JMH_PROCESSOR_SHA256:
+        raise ValueError(f"JMH annotation processor checksum mismatch: {url}")
+    processor.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".download-", dir=processor.parent) as tmp:
+        download = Path(tmp) / processor.name
+        download.write_bytes(data)
+        download.replace(processor)
     return processor
 
 
@@ -164,7 +177,7 @@ class JavaBenchmark:
             ]
 
         javac = str(Path(java_home) / "bin" / "javac") if java_home else "javac"
-        processor = _jmh_processor(java_home)
+        processor = _jmh_processor()
         _command_output(
             [
                 javac,
