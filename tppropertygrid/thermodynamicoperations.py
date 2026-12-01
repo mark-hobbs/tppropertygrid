@@ -24,39 +24,40 @@ class ThermodynamicOperations:
         else:
             raise ValueError(f"Unknown batch backend {backend!r}")
 
-    def TPflash(self, T_K=_UNSET, P_bar=_UNSET, *, checksum_only=False):
+    def tp_flash(self, t_k=_UNSET, p_bar=_UNSET, *, checksum_only=False):
         """Find phase equilibrium at the fluid's current temperature and pressure.
 
         Calling with explicit T and P also initialises and returns properties, or
         their checksum with `checksum_only=True`, independently of the fluid's state.
         """
-        if T_K is _UNSET and P_bar is _UNSET:
+        if t_k is _UNSET and p_bar is _UNSET:
             if checksum_only:
                 raise TypeError(
-                    "Set checksum_only on initProperties() for the current fluid"
+                    "Set checksum_only on init_properties() for the current fluid"
                 )
             self.system._flash(self._backend)
             return
-        if T_K is _UNSET or P_bar is _UNSET:
+        if t_k is _UNSET or p_bar is _UNSET:
             raise TypeError("Supply both temperature and pressure")
-        return self._evaluate(T_K, P_bar, checksum_only=checksum_only)
+        return self._evaluate(t_k, p_bar, checksum_only=checksum_only)
 
-    def _evaluate(self, T_K, P_bar, *, checksum_only=False):
+    def _evaluate(self, t_k, p_bar, *, checksum_only=False):
         temperature, pressure = np.broadcast_arrays(
-            np.asarray(T_K, dtype=np.float64), np.asarray(P_bar, dtype=np.float64)
+            np.asarray(t_k, dtype=np.float64),
+            np.asarray(p_bar, dtype=np.float64),
         )
         _validate_input(temperature)
         _validate_input(pressure)
         equilibrium = self._backend.flash(self.system.model, temperature, pressure)
         return equilibrium.init_properties(checksum_only=checksum_only)
 
-    def evaluate_tp_batch(self, T_K, P_bar) -> BatchResult:
+    def evaluate_tp_batch(self, t_k, p_bar) -> BatchResult:
         """Solve and evaluate independent states, broadcasting K and bara inputs."""
-        return self._evaluate(T_K, P_bar)
+        return self._evaluate(t_k, p_bar)
 
 
-def evaluate_tp_batch(model: Model, T_K, P_bar, *, backend="cpu") -> BatchResult:
+def evaluate_tp_batch(model: Model, t_k, p_bar, *, backend="cpu") -> BatchResult:
     """Solve independently indexed dry PT states. Inputs broadcast to a common shape."""
     return ThermodynamicOperations(
         SystemPrEos(model), backend=backend
-    ).evaluate_tp_batch(T_K, P_bar)
+    ).evaluate_tp_batch(t_k, p_bar)

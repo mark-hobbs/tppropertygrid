@@ -21,22 +21,22 @@ batch = evaluate_tp_batch(load_model(), [280., 380.], [40., 150.])
 
 `evaluate_tp_batch` broadcasts its K and bar-absolute inputs to a common shape. It returns the results at the original indices. The phase axis has two slots. Gas is encoded as 0, oil as 1, and an inactive slot as −1. `BatchResult.checksum` reports the index and cause of a solver failure.
 
-The Python fluid has the same state lifecycle as the NeqSim benchmark. Set its temperature and pressure, call `TPflash()` to solve the equilibrium, then call `initProperties()` before reading mixture properties. Setting a temperature or pressure invalidates the previous calculation.
+The Python fluid has the same state lifecycle as the NeqSim benchmark. Set its temperature and pressure, call `tp_flash()` to solve the equilibrium, then call `init_properties()` before reading mixture properties. Setting a temperature or pressure invalidates the previous calculation.
 
 ```python
 from tppropertygrid import SystemPrEos, ThermodynamicOperations, load_model
 
 fluid = SystemPrEos(load_model())
 ops = ThermodynamicOperations(fluid)
-fluid.setTemperature(280.0)
-fluid.setPressure(40.0)
-ops.TPflash()
-fluid.initProperties()
-density = fluid.getDensity("kg/m3")
-phase = fluid.getPhase(0)
+fluid.set_temperature(280.0)
+fluid.set_pressure(40.0)
+ops.tp_flash()
+fluid.init_properties()
+density = fluid.get_density("kg/m3")
+phase = fluid.get_phase(0)
 ```
 
-The getters accept the units used in the Java benchmark. The setters also accept broadcastable arrays, so `property_grid` can use the same lifecycle for a batch. Each Python state starts independently. Use `fluid.getResult()` for the full batch or the stateless `evaluate_tp_batch` convenience function. A phase view exposes its label, mole fraction `beta`, composition and compressibility factor `z`.
+The getters accept the units used in the Java benchmark. The setters also accept broadcastable arrays, so `property_grid` can use the same lifecycle for a batch. Each Python state starts independently. Use `fluid.get_result()` for the full batch or the stateless `evaluate_tp_batch` convenience function. A phase view exposes its label, mole fraction `beta`, composition and compressibility factor `z`.
 
 ## Java and Python benchmark notebook
 

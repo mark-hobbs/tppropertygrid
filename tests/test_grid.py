@@ -67,12 +67,13 @@ def test_object_api_and_phase_views(model):
     grid = PropertyGrid(operations)
     table = grid.evaluate(pressures=1, temperatures=1, diagnostics=True)
     temperature, pressure = table.temperature[0, 0], table.pressure[0, 0]
-    scalar = operations.TPflash(temperature, pressure)
+    scalar = operations.tp_flash(temperature, pressure)
     assert (
         operations.evaluate_tp_batch(temperature, pressure).checksum == scalar.checksum
     )
     assert (
-        operations.TPflash(temperature, pressure, checksum_only=True) == scalar.checksum
+        operations.tp_flash(temperature, pressure, checksum_only=True)
+        == scalar.checksum
     )
 
     assert (
@@ -93,48 +94,48 @@ def test_object_api_and_phase_views(model):
 def test_java_fluid_lifecycle(model):
     fluid = SystemPrEos(model)
     operations = ThermodynamicOperations(fluid)
-    fluid.setTemperature(253.15)
-    fluid.setPressure(1.0)
-    with pytest.raises(RuntimeError, match="TPflash"):
-        fluid.initProperties()
+    fluid.set_temperature(253.15)
+    fluid.set_pressure(1.0)
+    with pytest.raises(RuntimeError, match="tp_flash"):
+        fluid.init_properties()
 
-    assert operations.TPflash() is None
-    assert fluid.getNumberOfPhases() == 2
-    assert fluid.getPhase(0).getPhaseTypeName() == "gas"
-    assert fluid.getPhase(1).getPhaseTypeName() == "oil"
-    with pytest.raises(RuntimeError, match="initProperties"):
-        fluid.getDensity("kg/m3")
+    assert operations.tp_flash() is None
+    assert fluid.get_number_of_phases() == 2
+    assert fluid.get_phase(0).get_phase_type_name() == "gas"
+    assert fluid.get_phase(1).get_phase_type_name() == "oil"
+    with pytest.raises(RuntimeError, match="init_properties"):
+        fluid.get_density("kg/m3")
 
-    assert fluid.initProperties() is None
-    first = fluid.getResult()
+    assert fluid.init_properties() is None
+    first = fluid.get_result()
     properties = [
-        fluid.getDensity("kg/m3"),
-        fluid.getEnthalpy("kJ/kg"),
-        fluid.getEntropy("kJ/kgK"),
-        fluid.getCp("kJ/kgK"),
-        fluid.getViscosity("cP"),
-        fluid.getThermalConductivity("W/mK"),
-        fluid.getSoundSpeed(),
+        fluid.get_density("kg/m3"),
+        fluid.get_enthalpy("kJ/kg"),
+        fluid.get_entropy("kJ/kgK"),
+        fluid.get_cp("kJ/kgK"),
+        fluid.get_viscosity("cP"),
+        fluid.get_thermal_conductivity("W/mK"),
+        fluid.get_sound_speed(),
     ]
     np.testing.assert_array_equal(properties, first.properties)
-    assert fluid.getBeta(0) == first.beta[0]
-    assert fluid.getPhase(0).getZ() == first.z[0]
+    assert fluid.get_beta(0) == first.beta[0]
+    assert fluid.get_phase(0).get_z() == first.z[0]
     with pytest.raises(ValueError, match="positive finite"):
-        fluid.setPressure(0.0)
-    assert fluid.getResult() is first
+        fluid.set_pressure(0.0)
+    assert fluid.get_result() is first
 
-    fluid.setPressure(250.0)
-    assert fluid.getTemperature() == 253.15
-    assert fluid.getPressure() == 250.0
-    with pytest.raises(RuntimeError, match="TPflash"):
-        fluid.getNumberOfPhases()
-    with pytest.raises(RuntimeError, match="initProperties"):
-        fluid.getSoundSpeed()
+    fluid.set_pressure(250.0)
+    assert fluid.get_temperature() == 253.15
+    assert fluid.get_pressure() == 250.0
+    with pytest.raises(RuntimeError, match="tp_flash"):
+        fluid.get_number_of_phases()
+    with pytest.raises(RuntimeError, match="init_properties"):
+        fluid.get_sound_speed()
 
-    operations.TPflash()
-    fluid.initProperties(checksum_only=True)
-    assert fluid.getChecksum() == evaluate_tp_batch(model, 253.15, 250.0).checksum
-    assert fluid.getDensity("kg/m3") != properties[0]
+    operations.tp_flash()
+    fluid.init_properties(checksum_only=True)
+    assert fluid.get_checksum() == evaluate_tp_batch(model, 253.15, 250.0).checksum
+    assert fluid.get_density("kg/m3") != properties[0]
     assert first.pressure.item() == 1.0
 
 

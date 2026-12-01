@@ -64,15 +64,15 @@ def test_cuda_off_grid_and_auxiliary_outputs(cuda):
 def test_cuda_fluid_lifecycle(cuda):
     fluid = SystemPrEos(load_model(), temperature=273.15 - 20.0, pressure=1.0)
     operations = ThermodynamicOperations(fluid, backend="cuda")
-    operations.TPflash()
-    assert fluid.getNumberOfPhases() == 2
-    assert fluid.getPhase(0).getPhaseTypeName() == "gas"
-    with pytest.raises(RuntimeError, match="initProperties"):
-        fluid.getSoundSpeed()
-    fluid.initProperties(checksum_only=True)
-    assert fluid.getChecksum() == property_grid(1, 1, backend="cuda")
-    assert fluid.getChecksum() == fluid.getResult().checksum
-    assert fluid.getSoundSpeed() > 0
+    operations.tp_flash()
+    assert fluid.get_number_of_phases() == 2
+    assert fluid.get_phase(0).get_phase_type_name() == "gas"
+    with pytest.raises(RuntimeError, match="init_properties"):
+        fluid.get_sound_speed()
+    fluid.init_properties(checksum_only=True)
+    assert fluid.get_checksum() == property_grid(1, 1, backend="cuda")
+    assert fluid.get_checksum() == fluid.get_result().checksum
+    assert fluid.get_sound_speed() > 0
 
 
 def test_cuda_near_critical_recovery_and_launch_geometry(cuda):

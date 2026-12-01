@@ -38,11 +38,11 @@ class PropertyGrid:
         )
         p = 1.0 + 249.0 * np.arange(pressures, dtype=np.float64) / max(1, pressures - 1)
         fluid = self.operations.system
-        fluid.setTemperature(t[:, None])
-        fluid.setPressure(p[None, :])
-        self.operations.TPflash()
-        fluid.initProperties(checksum_only=not diagnostics)
-        return fluid.getResult() if diagnostics else fluid.getChecksum()
+        fluid.set_temperature(t[:, None])
+        fluid.set_pressure(p[None, :])
+        self.operations.tp_flash()
+        fluid.init_properties(checksum_only=not diagnostics)
+        return fluid.get_result() if diagnostics else fluid.get_checksum()
 
 
 def property_grid(pressures=150, temperatures=150, *, diagnostics=False, backend="cpu"):

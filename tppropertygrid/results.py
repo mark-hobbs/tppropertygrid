@@ -54,7 +54,7 @@ class FlashedStates:
 
     def phase_at(self, slot):
         if self.temperature.ndim:
-            raise ValueError("Use a scalar temperature and pressure for getPhase")
+            raise ValueError("Use a scalar temperature and pressure for get_phase")
         count, beta, composition, z, identity = self.phases
         if not 0 <= slot < count[0]:
             raise IndexError(f"Phase index {slot} is out of range")
