@@ -1,4 +1,5 @@
 """Thermodynamic system configuration and solved phase views."""
+
 from dataclasses import dataclass
 
 import numpy as np

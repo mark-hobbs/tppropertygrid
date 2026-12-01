@@ -1,4 +1,5 @@
 """Load the standalone versioned classic PR model parameter pack."""
+
 from dataclasses import dataclass
 from importlib.resources import files
 import json
@@ -11,12 +12,26 @@ R = 8.3144621
 REFERENCE_PRESSURE = 1.01325
 REFERENCE_TEMPERATURE = 273.15
 
-TC, PC, OMEGA, MASS, A, B, ALPHA_M, VCOR, VCOR_T, VC, RHO_L, VMODEL, V0, V1, V2, V3 = range(16)
+TC, PC, OMEGA, MASS, A, B, ALPHA_M, VCOR, VCOR_T, VC, RHO_L, VMODEL, V0, V1, V2, V3 = (
+    range(16)
+)
 FIELDS = (
-    "tc_k", "pc_bar", "omega", "mass_kg_mol", "a_bar_scaled_volume2", "b_scaled_volume", "m",
-    "volume_correction_scaled", "volume_correction_t_scaled_k", "vc_cm3_mol",
-    "liquid_density_g_cm3", "liquid_viscosity_model", "liquid_viscosity_0",
-    "liquid_viscosity_1", "liquid_viscosity_2", "liquid_viscosity_3",
+    "tc_k",
+    "pc_bar",
+    "omega",
+    "mass_kg_mol",
+    "a_bar_scaled_volume2",
+    "b_scaled_volume",
+    "m",
+    "volume_correction_scaled",
+    "volume_correction_t_scaled_k",
+    "vc_cm3_mol",
+    "liquid_density_g_cm3",
+    "liquid_viscosity_model",
+    "liquid_viscosity_0",
+    "liquid_viscosity_1",
+    "liquid_viscosity_2",
+    "liquid_viscosity_3",
 )
 
 
@@ -42,22 +57,38 @@ class Model:
 
 def load_model(path: str | Path | None = None) -> Model:
     """Read supported model parameters with no JVM or external database."""
-    source = Path(path) if path is not None else files(__package__).joinpath("data/model-v1.json")
+    source = (
+        Path(path)
+        if path is not None
+        else files(__package__).joinpath("data/model-v1.json")
+    )
     data = json.loads(source.read_text(encoding="utf-8"))
     flags = data["flags"]
     components = data["components"]
     methane = data["methane_srk"]
-    if (data["schema_version"] != 1 or flags["eos"] != "PR-EOS" or flags["mixing_rule"] != "classic"
-            or not flags["correct_volume"] or flags["multiphase_check"]
-            or flags["gas_constant"] != R or flags["reference_pressure_bar"] != REFERENCE_PRESSURE
-            or flags["reference_temperature_k"] != REFERENCE_TEMPERATURE
-            or data["transport"]["viscosity_cspViscosityCorrectionFactors"] != [1.] * 4
-            or any(c["attractive_term"] != "AttractiveTermPr" for c in components)
-            or methane["attractive_term"] != "AttractiveTermSrk"):
-        raise ValueError("Unsupported model parameters. Expected dry classic PR with an SRK methane reference.")
+    if (
+        data["schema_version"] != 1
+        or flags["eos"] != "PR-EOS"
+        or flags["mixing_rule"] != "classic"
+        or not flags["correct_volume"]
+        or flags["multiphase_check"]
+        or flags["gas_constant"] != R
+        or flags["reference_pressure_bar"] != REFERENCE_PRESSURE
+        or flags["reference_temperature_k"] != REFERENCE_TEMPERATURE
+        or data["transport"]["viscosity_cspViscosityCorrectionFactors"] != [1.0] * 4
+        or any(c["attractive_term"] != "AttractiveTermPr" for c in components)
+        or methane["attractive_term"] != "AttractiveTermSrk"
+    ):
+        raise ValueError(
+            "Unsupported model parameters. Expected dry classic PR with an SRK methane reference."
+        )
     feed = _array([component["z"] for component in components])
-    if (feed.size < 2 or not np.all(np.isfinite(feed)) or np.any(feed <= 0)
-            or abs(feed.sum() - 1) > 1e-12):
+    if (
+        feed.size < 2
+        or not np.all(np.isfinite(feed))
+        or np.any(feed <= 0)
+        or abs(feed.sum() - 1) > 1e-12
+    ):
         raise ValueError("The model must have normalized positive feed mole fractions")
     cp_keys = ("cp_a", "cp_b", "cp_c", "cp_d", "cp_e")
     pure = _array([[component[key] for key in FIELDS] for component in components])
@@ -73,13 +104,28 @@ def load_model(path: str | Path | None = None) -> Model:
     critical_volume = (pure[:, TC] / pure[:, PC]) ** (1 / 3)
     csp_volume = (critical_volume[:, None] + critical_volume[None, :]) ** 3
     correlations = np.zeros((6, 9))
-    for i, key in enumerate(("viscosity_GVcoef", "viscosity_viscRefJ", "viscosity_viscRefK",
-                             "conductivity_GVcoef", "conductivity_condRefJ", "conductivity_condRefK")):
-        correlations[i, :len(transport[key])] = transport[key]
+    for i, key in enumerate(
+        (
+            "viscosity_GVcoef",
+            "viscosity_viscRefJ",
+            "viscosity_viscRefK",
+            "conductivity_GVcoef",
+            "conductivity_condRefJ",
+            "conductivity_condRefK",
+        )
+    ):
+        correlations[i, : len(transport[key])] = transport[key]
     return Model(
-        tuple(c["name"] for c in components), feed, pure,
-        _array([[c[key] for key in cp_keys] for c in components]), interaction,
-        _array([methane[key] for key in FIELDS]), _array([methane[key] for key in cp_keys]),
-        _array([csp_volume, csp_volume * np.sqrt(pure[:, TC, None] * pure[None, :, TC])]),
-        _array([energy, np.sqrt(reduced_mass) * diameter**2]), _array(correlations),
+        tuple(c["name"] for c in components),
+        feed,
+        pure,
+        _array([[c[key] for key in cp_keys] for c in components]),
+        interaction,
+        _array([methane[key] for key in FIELDS]),
+        _array([methane[key] for key in cp_keys]),
+        _array(
+            [csp_volume, csp_volume * np.sqrt(pure[:, TC, None] * pure[None, :, TC])]
+        ),
+        _array([energy, np.sqrt(reduced_mass) * diameter**2]),
+        _array(correlations),
     )

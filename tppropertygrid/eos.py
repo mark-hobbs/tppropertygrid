@@ -1,10 +1,22 @@
 """Peng–Robinson mixture and Soave–Redlich–Kwong reference cubic EOS."""
+
 import math
 
 import numpy as np
 from numba import njit
 
-from .model import (A, ALPHA_M, B, MASS, R, REFERENCE_PRESSURE, REFERENCE_TEMPERATURE, TC, VCOR, VCOR_T)
+from .model import (
+    A,
+    ALPHA_M,
+    B,
+    MASS,
+    R,
+    REFERENCE_PRESSURE,
+    REFERENCE_TEMPERATURE,
+    TC,
+    VCOR,
+    VCOR_T,
+)
 
 SQRT2 = math.sqrt(2.0)
 PR_D1, PR_D2 = 1.0 + SQRT2, 1.0 - SQRT2
@@ -27,9 +39,14 @@ def attraction(T, pure, interaction):
         for j in range(n):
             factor = interaction[i, j]
             matrices[0, i, j] = factor * terms[0, i] * terms[0, j]
-            matrices[1, i, j] = factor * (terms[1, i] * terms[0, j] + terms[0, i] * terms[1, j])
-            matrices[2, i, j] = factor * (terms[2, i] * terms[0, j] + terms[0, i] * terms[2, j]
-                                           + 2 * terms[1, i] * terms[1, j])
+            matrices[1, i, j] = factor * (
+                terms[1, i] * terms[0, j] + terms[0, i] * terms[1, j]
+            )
+            matrices[2, i, j] = factor * (
+                terms[2, i] * terms[0, j]
+                + terms[0, i] * terms[2, j]
+                + 2 * terms[1, i] * terms[1, j]
+            )
     return matrices
 
 
@@ -42,7 +59,7 @@ def cubic_extrema(c2, c1, c0, minimum):
     discriminant = q * q + p * p * p
     if discriminant > 0 or p >= 0:
         radicand = -q - math.copysign(math.sqrt(max(0.0, discriminant)), q)
-        u = math.copysign(abs(radicand)**(1 / 3), radicand)
+        u = math.copysign(abs(radicand) ** (1 / 3), radicand)
         z = (u - p / u if u != 0 else 0.0) - shift
         return (z, z) if z > minimum else (np.nan, np.nan)
 
@@ -63,16 +80,23 @@ def cubic_solver(extrema):
         lo, hi = extrema(
             (delta - 1) * Bred - 1,
             Ared - delta * Bred + (product - delta) * Bred**2,
-            -Ared * Bred - product * Bred**2 * (1 + Bred), Bred,
+            -Ared * Bred - product * Bred**2 * (1 + Bred),
+            Bred,
         )
         if lo == hi or preference == -1:
             return lo
         if preference == 1:
             return hi
         coefficient = Ared / ((d1 - d2) * Bred)
-        dg = hi - lo - math.log((hi - Bred) / (lo - Bred)) - coefficient * (
-            math.log1p((d1 - d2) * Bred / (hi + d2 * Bred))
-            - math.log1p((d1 - d2) * Bred / (lo + d2 * Bred))
+        dg = (
+            hi
+            - lo
+            - math.log((hi - Bred) / (lo - Bred))
+            - coefficient
+            * (
+                math.log1p((d1 - d2) * Bred / (hi + d2 * Bred))
+                - math.log1p((d1 - d2) * Bred / (lo + d2 * Bred))
+            )
         )
         return lo if dg > 0 else hi
 
@@ -98,10 +122,14 @@ def phase_into(T, P, x, aij, pure, preference, cross):
     Ared, Bred = P * a / (rt * rt), P * b / rt
     z = cubic_z(Ared, Bred, PR_D1, PR_D2, preference)
     log_volume = math.log(z - Bred)
-    attraction_term = Ared / (2 * SQRT2 * Bred) * math.log1p(2 * SQRT2 * Bred / (z + PR_D2 * Bred))
+    attraction_term = (
+        Ared / (2 * SQRT2 * Bred) * math.log1p(2 * SQRT2 * Bred / (z + PR_D2 * Bred))
+    )
     for i in range(n):
         ratio = pure[i, B] / b
-        cross[i] = ratio * (z - 1) - log_volume - attraction_term * (2 * cross[i] / a - ratio)
+        cross[i] = (
+            ratio * (z - 1) - log_volume - attraction_term * (2 * cross[i] / a - ratio)
+        )
     return z, a, b
 
 
@@ -117,8 +145,8 @@ def phase(T, P, x, aij, pure, preference=0):
 def phase_caloric(T, P, x, matrices, pure, cp, z):
     """EOS derivatives, molar h/s/Cp/Cv and corrected phase density."""
     n = len(x)
-    a, at, att, b, mass, correction = 0., 0., 0., 0., 0., 0.
-    cp0, h0, s0 = 0., 0., 0.
+    a, at, att, b, mass, correction = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+    cp0, h0, s0 = 0.0, 0.0, 0.0
     tr = REFERENCE_TEMPERATURE
     for i in range(n):
         b += x[i] * pure[i, B]
@@ -132,7 +160,7 @@ def phase_caloric(T, P, x, matrices, pure, cp, z):
         for k in range(5):
             c = x[i] * cp[i, k]
             cp0 += c * T**k
-            h0 += c * (T**(k + 1) - tr**(k + 1)) / (k + 1)
+            h0 += c * (T ** (k + 1) - tr ** (k + 1)) / (k + 1)
             if k > 0:
                 s0 += c * (T**k - tr**k) / k
             else:
@@ -143,9 +171,14 @@ def phase_caloric(T, P, x, matrices, pure, cp, z):
     denominator = (v + PR_D1 * b) * (v + PR_D2 * b)
     log_term = math.log1p((PR_D1 - PR_D2) * b / (v + PR_D2 * b)) / ((PR_D1 - PR_D2) * b)
     dpdt = R / (v - b) - at / denominator
-    dpdv = -R * T / (v - b)**2 + a * (2 * v + 2 * b) / denominator**2
+    dpdv = -R * T / (v - b) ** 2 + a * (2 * v + 2 * b) / denominator**2
     h = h0 + R * T * (z - 1) + (T * at - a) * log_term
-    s = s0 - R * math.log(P / REFERENCE_PRESSURE) + R * math.log((v - b) * P / (R * T)) + at * log_term
+    s = (
+        s0
+        - R * math.log(P / REFERENCE_PRESSURE)
+        + R * math.log((v - b) * P / (R * T))
+        + at * log_term
+    )
     cv = cp0 - R + T * att * log_term
     cp_phase = cv - T * dpdt**2 / dpdv
     density = 1e5 * mass / (v - correction)

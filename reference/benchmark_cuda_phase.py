@@ -1,4 +1,5 @@
 """Validate CUDA phase evaluation and compare CPU and GPU timings on generated inputs."""
+
 import argparse
 from importlib.metadata import version
 import json
@@ -47,7 +48,9 @@ def validate(model, fixture):
     sums = composition.sum(axis=1, keepdims=True)
     max_sum_error = float(np.max(abs(sums - 1)))
     if max_sum_error > 1e-8:
-        raise ValueError("Java phase fractions fail the model's composition sum tolerance")
+        raise ValueError(
+            "Java phase fractions fail the model's composition sum tolerance"
+        )
     composition /= sums
 
     # Java exports its selected Z. Recover the matching prescribed-composition root branch.
@@ -73,11 +76,26 @@ def validate(model, fixture):
 
 
 def gpu_info():
-    fields = ("name", "driver_version", "compute_cap", "memory.total", "power.limit", "pstate")
-    output = subprocess.check_output(
-        ["nvidia-smi", "--id=0", "--query-gpu=" + ",".join(fields), "--format=csv,noheader,nounits"], text=True
+    fields = (
+        "name",
+        "driver_version",
+        "compute_cap",
+        "memory.total",
+        "power.limit",
+        "pstate",
     )
-    return dict(zip(fields, (value.strip() for value in output.split(",")), strict=True))
+    output = subprocess.check_output(
+        [
+            "nvidia-smi",
+            "--id=0",
+            "--query-gpu=" + ",".join(fields),
+            "--format=csv,noheader,nounits",
+        ],
+        text=True,
+    )
+    return dict(
+        zip(fields, (value.strip() for value in output.split(",")), strict=True)
+    )
 
 
 @njit
@@ -89,13 +107,17 @@ def mixing_by_temperature(temperature_axis, pure, interaction):
     return matrices
 
 
-def cpu_phase_grid(temperature, pressure, composition, temperature_axis, pure, interaction):
+def cpu_phase_grid(
+    temperature, pressure, composition, temperature_axis, pure, interaction
+):
     matrices = mixing_by_temperature(temperature_axis, pure, interaction)
     z = np.empty(temperature.size)
     logphi = np.empty_like(composition)
     for i in prange(temperature.size):
         matrix = matrices[i // temperature_axis.size]
-        z[i], logphi[i], _, _ = phase(temperature[i], pressure[i], composition[i], matrix, pure, 0)
+        z[i], logphi[i], _, _ = phase(
+            temperature[i], pressure[i], composition[i], matrix, pure, 0
+        )
     return z, logphi
 
 
@@ -123,7 +145,11 @@ def measure_cpu(model, t, temperature, pressure, composition, gpu_result, repeat
                 started = time.perf_counter()
                 run(*args)
                 wall.append((time.perf_counter() - started) * 1000)
-            timings[mode] = {"threads": threads, "first_call_ms": first_call_ms, "wall_ms": wall}
+            timings[mode] = {
+                "threads": threads,
+                "first_call_ms": first_call_ms,
+                "wall_ms": wall,
+            }
     finally:
         set_num_threads(original_threads)
     return timings
@@ -135,7 +161,9 @@ def measure(model, size, repeats):
     p = 1 + 249 * np.arange(size) / max(1, size - 1)
     temperature = np.repeat(t, size)
     pressure = np.tile(p, size)
-    composition = np.ascontiguousarray(np.broadcast_to(model.feed, (temperature.size, model.feed.size)))
+    composition = np.ascontiguousarray(
+        np.broadcast_to(model.feed, (temperature.size, model.feed.size))
+    )
     args = (model, temperature, pressure, composition)
     started = time.perf_counter()
     gpu_result = evaluate_phases_cuda(*args)
@@ -146,10 +174,17 @@ def measure(model, size, repeats):
         evaluate_phases_cuda(*args)
         wall.append((time.perf_counter() - started) * 1000)
 
-    device_inputs = tuple(cuda.to_device(array) for array in (
-        temperature, pressure, np.ascontiguousarray(composition.T), np.zeros(temperature.size, dtype=np.int8),
-        model.pure, model.interaction,
-    ))
+    device_inputs = tuple(
+        cuda.to_device(array)
+        for array in (
+            temperature,
+            pressure,
+            np.ascontiguousarray(composition.T),
+            np.zeros(temperature.size, dtype=np.int8),
+            model.pure,
+            model.interaction,
+        )
+    )
     roots = cuda.device_array(temperature.size, dtype=np.float64)
     logphi = cuda.device_array((model.feed.size, temperature.size), dtype=np.float64)
     blocks = (temperature.size + 127) // 128
@@ -168,7 +203,9 @@ def measure(model, size, repeats):
         "resident_kernel_event_ms": kernel,
         "upload_bytes": sum(array.nbytes for array in device_inputs),
         "readback_bytes": roots.nbytes + logphi.nbytes,
-        "cpu": measure_cpu(model, t, temperature, pressure, composition, gpu_result, repeats),
+        "cpu": measure_cpu(
+            model, t, temperature, pressure, composition, gpu_result, repeats
+        ),
     }
 
 
@@ -187,7 +224,11 @@ if __name__ == "__main__":
     report = {
         "workload": "Prescribed-composition PR phase evaluation",
         "gpu": gpu_info(),
-        "cpu_affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
+        "cpu_affinity": (
+            sorted(os.sched_getaffinity(0))
+            if hasattr(os, "sched_getaffinity")
+            else None
+        ),
         "cpu_temperature_reuse": "One classic mixing matrix per grid temperature, rebuilt in each timed call",
         "cuda_runtime": cuda.runtime.get_version(),
         "python": platform.python_version(),

@@ -1,4 +1,5 @@
 """Attribute Java Flight Recorder execution samples to the benchmark stages."""
+
 import argparse
 from collections import Counter
 import json
@@ -9,11 +10,20 @@ STAGE_MARKERS = {
     "flash": ("ThermodynamicOperations.TPflash",),
     "thermo_init": ("SystemInterface.initThermoProperties",),
     "diffusion": (".calcDiffusionCoefficients",),
-    "methane_reference": (".getRefComponentViscosity", ".getRefComponentConductivity", ".getLowestGibbsEnergyPhase"),
+    "methane_reference": (
+        ".getRefComponentViscosity",
+        ".getRefComponentConductivity",
+        ".getLowestGibbsEnergyPhase",
+    ),
     "physical_init": (".initPhysicalProperties",),
     "getters": (
-        "SystemThermo.getDensity", "SystemThermo.getEnthalpy", "SystemThermo.getEntropy", "SystemThermo.getCp",
-        "SystemThermo.getViscosity", "SystemThermo.getThermalConductivity", "SystemThermo.getSoundSpeed",
+        "SystemThermo.getDensity",
+        "SystemThermo.getEnthalpy",
+        "SystemThermo.getEntropy",
+        "SystemThermo.getCp",
+        "SystemThermo.getViscosity",
+        "SystemThermo.getThermalConductivity",
+        "SystemThermo.getSoundSpeed",
     ),
 }
 
@@ -36,7 +46,11 @@ def summarize(recording):
                 break
         else:
             stages["uncategorized"] += 1
-    return {"samples": sum(stages.values()), "stages": stages, "top_methods": methods.most_common(20)}
+    return {
+        "samples": sum(stages.values()),
+        "stages": stages,
+        "top_methods": methods.most_common(20),
+    }
 
 
 if __name__ == "__main__":

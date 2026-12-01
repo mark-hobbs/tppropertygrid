@@ -17,7 +17,9 @@ def cuda():
     return module
 
 
-@pytest.mark.parametrize("shape", [(1, 1), (1, 5), (5, 1), (3, 7), (5, 0), (0, 5), (5, 5)])
+@pytest.mark.parametrize(
+    "shape", [(1, 1), (1, 5), (5, 1), (3, 7), (5, 0), (0, 5), (5, 5)]
+)
 def test_cuda_grid_against_java(cuda, shape):
     t, p = shape
     grid = property_grid(p, t, backend="cuda", diagnostics=True)
@@ -40,9 +42,15 @@ def test_cuda_off_grid_and_auxiliary_outputs(cuda):
         report, _, _ = compare(reference, vars(gpu) | {"checksum": gpu.checksum})
     assert report["failed_cells"] == 0
     for name in ("kinematic_viscosity", "diffusion_sum", "surface_tension_storage"):
-        np.testing.assert_allclose(getattr(gpu, name), getattr(cpu, name), rtol=1e-8, atol=1e-16, equal_nan=True)
+        np.testing.assert_allclose(
+            getattr(gpu, name),
+            getattr(cpu, name),
+            rtol=1e-8,
+            atol=1e-16,
+            equal_nan=True,
+        )
     active = gpu.phase_identity >= 0
-    composition = np.where(active[..., None], gpu.composition, 0.)
+    composition = np.where(active[..., None], gpu.composition, 0.0)
     residual = np.sum(gpu.beta[..., None] * composition, axis=-2) - model.feed
     assert np.max(np.abs(residual)) < 1e-8
 
@@ -56,16 +64,33 @@ def test_cuda_near_critical_recovery_and_launch_geometry(cuda):
     points = [(35, 100), (41, 101), (48, 107), (51, 108), (113, 101), (128, 91)]
     with np.load(FIXTURES / "150x150.npz") as reference:
         rows, columns = zip(*points, strict=True)
-        t, p = reference["temperature"][rows, columns], reference["pressure"][rows, columns]
+        t, p = (
+            reference["temperature"][rows, columns],
+            reference["pressure"][rows, columns],
+        )
     cpu = evaluate_tp_batch(model, t, p)
     gpu = evaluate_tp_batch(model, t, p, backend="cuda")
     assert np.all(gpu.status == 0)
     np.testing.assert_array_equal(gpu.phase_count, cpu.phase_count)
     np.testing.assert_allclose(gpu.beta, cpu.beta, atol=1e-7, rtol=0)
-    np.testing.assert_allclose(gpu.composition, cpu.composition, atol=1e-7, rtol=0, equal_nan=True)
+    np.testing.assert_allclose(
+        gpu.composition, cpu.composition, atol=1e-7, rtol=0, equal_nan=True
+    )
     np.testing.assert_allclose(gpu.properties, cpu.properties, atol=1e-8, rtol=1e-6)
     alternate = run_cuda(t, p, model, diagnostics=True, threads=32)
-    fields = ("properties", "phase_count", "beta", "composition", "z", "phase_identity",
-              "iterations", "status", "kinematic_viscosity", "diffusion_sum", "surface_tension_storage", "contributions")
+    fields = (
+        "properties",
+        "phase_count",
+        "beta",
+        "composition",
+        "z",
+        "phase_identity",
+        "iterations",
+        "status",
+        "kinematic_viscosity",
+        "diffusion_sum",
+        "surface_tension_storage",
+        "contributions",
+    )
     for field, values in zip(fields, alternate, strict=True):
         np.testing.assert_array_equal(values, getattr(gpu, field))

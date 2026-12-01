@@ -1,4 +1,5 @@
 """Full CUDA grid for the dry 20-component Peng–Robinson benchmark."""
+
 import math
 
 import numpy as np
@@ -7,7 +8,12 @@ from numba import cuda, float64
 from .cuda_cache import kernel_specification
 from .cuda_flash import COMPONENTS, flash_kernel
 from .cuda_math import (
-    gas_binary_diffusion, liquid_binary_diffusion, liquid_diffusion_inputs, pfct, phase_caloric, pure_viscosity,
+    gas_binary_diffusion,
+    liquid_binary_diffusion,
+    liquid_diffusion_inputs,
+    pfct,
+    phase_caloric,
+    pure_viscosity,
 )
 from .flash import GAS, NONFINITE_PROPERTY, OK
 from .model import A, ALPHA_M, TC
@@ -59,7 +65,11 @@ def diffusion_total(T, P, x, gas, pure, diffusion_parameters, viscosity):
                 return math.nan
             for j in range(i, COMPONENTS):
                 value = gas_binary_diffusion(
-                    T, P, numerator, diffusion_parameters[0, i, j], diffusion_parameters[1, i, j]
+                    T,
+                    P,
+                    numerator,
+                    diffusion_parameters[0, i, j],
+                    diffusion_parameters[1, i, j],
                 )
                 total += value if i == j else 2 * value
     else:
@@ -67,19 +77,42 @@ def diffusion_total(T, P, x, gas, pure, diffusion_parameters, viscosity):
         solvent = cuda.local.array(COMPONENTS, float64)
         for i in range(COMPONENTS):
             pure_mu = pure_viscosity(T, P, pure[i])
-            volumes[i], solvent[i] = liquid_diffusion_inputs(T, pure[i], pure_mu, viscosity)
+            volumes[i], solvent[i] = liquid_diffusion_inputs(
+                T, pure[i], pure_mu, viscosity
+            )
         for i in range(COMPONENTS):
             total += volumes[i] * solvent[i]
             for j in range(i + 1, COMPONENTS):
                 weight = 0.5 * (1 + x[j] - x[i])
-                total += 2 * liquid_binary_diffusion(weight, volumes[i] * solvent[j], volumes[j] * solvent[i])
+                total += 2 * liquid_binary_diffusion(
+                    weight, volumes[i] * solvent[j], volumes[j] * solvent[i]
+                )
     return total
 
 
 def _build_properties_kernel(specification):
     @cuda.jit(fastmath=False, cache=True)
-    def properties_kernel(T, P, matrix_index, matrices, pure, cp, csp, methane, methane_cp, correlations,
-                          diffusion, count, composition, roots, identity, status, phase_record, kinematic, diffusion_sum):
+    def properties_kernel(
+        T,
+        P,
+        matrix_index,
+        matrices,
+        pure,
+        cp,
+        csp,
+        methane,
+        methane_cp,
+        correlations,
+        diffusion,
+        count,
+        composition,
+        roots,
+        identity,
+        status,
+        phase_record,
+        kinematic,
+        diffusion_sum,
+    ):
         lane = cuda.grid(1)
         slot = lane // T.size
         if slot >= 2:
@@ -95,10 +128,20 @@ def _build_properties_kernel(specification):
         for i in range(specification[0]):
             x[i] = composition[slot, i, state]
         v, _, _, _, _, _, _, mm, rho, h, s, cp_phase, _, cp0, speed = phase_caloric(
-            t, p, x, matrices[matrix_index[state]], pure, cp, roots[slot, state],
+            t,
+            p,
+            x,
+            matrices[matrix_index[state]],
+            pure,
+            cp,
+            roots[slot, state],
         )
-        mu, conductivity, _, _, _, _, _, _ = pfct(t, p, x, pure, cp0, csp, methane, methane_cp, correlations)
-        diffusion_sum[slot, state] = diffusion_total(t, p, x, identity[slot, state] == GAS, pure, diffusion, mu)
+        mu, conductivity, _, _, _, _, _, _ = pfct(
+            t, p, x, pure, cp0, csp, methane, methane_cp, correlations
+        )
+        diffusion_sum[slot, state] = diffusion_total(
+            t, p, x, identity[slot, state] == GAS, pure, diffusion, mu
+        )
         kinematic[slot, state] = mu * v / (mm * 1e5)
         phase_record[slot, VOLUME, state] = v
         phase_record[slot, MASS, state] = mm
@@ -118,7 +161,17 @@ properties_kernel = _build_properties_kernel(kernel_specification(COMPONENTS))
 
 def _build_mixture_kernel(specification):
     @cuda.jit(fastmath=False, cache=True)
-    def mixture_kernel(count, fraction, phase_record, kinematic, diffusion_sum, status, values, slots, contributions):
+    def mixture_kernel(
+        count,
+        fraction,
+        phase_record,
+        kinematic,
+        diffusion_sum,
+        status,
+        values,
+        slots,
+        contributions,
+    ):
         state = cuda.grid(1)
         if state >= count.size:
             return
@@ -144,14 +197,23 @@ def _build_mixture_kernel(specification):
             weight = fraction[slot, state]
             density = phase_record[slot, DENSITY, state]
             mm = phase_record[slot, MASS, state]
-            corrected_fraction = weight * mm / density / corrected_volume if corrected_volume != 0 else math.nan
+            corrected_fraction = (
+                weight * mm / density / corrected_volume
+                if corrected_volume != 0
+                else math.nan
+            )
             if not math.isfinite(corrected_fraction):
                 volume = phase_record[slot, VOLUME, state] * 1e-5
-                corrected_fraction = weight * volume / eos_volume if eos_volume > 0 else 0
+                corrected_fraction = (
+                    weight * volume / eos_volume if eos_volume > 0 else 0
+                )
             values[0, state] += corrected_fraction * density
             for field in range(1, 7):
                 values[field, state] += weight * phase_record[slot, field + 2, state]
-            if not (math.isfinite(kinematic[slot, state]) and math.isfinite(diffusion_sum[slot, state])):
+            if not (
+                math.isfinite(kinematic[slot, state])
+                and math.isfinite(diffusion_sum[slot, state])
+            ):
                 status[state] = NONFINITE_PROPERTY
         for field in range(1, 4):
             values[field, state] /= mass * 1000
@@ -159,9 +221,16 @@ def _build_mixture_kernel(specification):
         for field in range(specification[0]):
             if not math.isfinite(values[field, state]):
                 status[state] = NONFINITE_PROPERTY
-        contributions[state] = (0.001 * values[0, state] + 0.001 * values[1, state] + values[2, state]
-                                + values[3, state] + values[4, state] + values[5, state]
-                                + 0.001 * values[6, state] + n)
+        contributions[state] = (
+            0.001 * values[0, state]
+            + 0.001 * values[1, state]
+            + values[2, state]
+            + values[3, state]
+            + values[4, state]
+            + values[5, state]
+            + 0.001 * values[6, state]
+            + n
+        )
 
     return mixture_kernel
 
@@ -171,18 +240,24 @@ mixture_kernel = _build_mixture_kernel(kernel_specification(7))
 
 class CudaBackend:
     def evaluate(self, model, temperature, pressure):
-        arrays = run_cuda(temperature.ravel(), pressure.ravel(), model, diagnostics=True)
+        arrays = run_cuda(
+            temperature.ravel(), pressure.ravel(), model, diagnostics=True
+        )
         return BatchResult._from_flat_arrays(temperature, pressure, arrays)
 
     def checksum_inputs(self, model, temperature, pressure):
-        contributions, status = run_cuda(temperature.ravel(), pressure.ravel(), model, diagnostics=False)
+        contributions, status = run_cuda(
+            temperature.ravel(), pressure.ravel(), model, diagnostics=False
+        )
         return contributions, status.reshape(temperature.shape)
 
 
 def run_cuda(t, p, model, *, diagnostics, threads=64, timings=None):
     """Return host arrays or just the contribution/status vectors for a checksum call."""
     if model.feed.size != COMPONENTS:
-        raise ValueError(f"The CUDA grid requires a {COMPONENTS}-component classic PR model")
+        raise ValueError(
+            f"The CUDA grid requires a {COMPONENTS}-component classic PR model"
+        )
     size = t.size
     if size == 0:
         z = np.empty((0, 2), dtype=np.float64)
@@ -191,8 +266,20 @@ def run_cuda(t, p, model, *, diagnostics, threads=64, timings=None):
         contributions = np.empty(0, dtype=np.float64)
         if not diagnostics:
             return contributions, count
-        return (np.empty((0, 7)), count, z.copy(), np.empty((0, 2, COMPONENTS)), z, labels,
-                np.empty(0, dtype=np.int32), count.copy(), z.copy(), z.copy(), z.copy(), contributions)
+        return (
+            np.empty((0, 7)),
+            count,
+            z.copy(),
+            np.empty((0, 2, COMPONENTS)),
+            z,
+            labels,
+            np.empty(0, dtype=np.int32),
+            count.copy(),
+            z.copy(),
+            z.copy(),
+            z.copy(),
+            contributions,
+        )
     if not cuda.is_available():
         raise RuntimeError("The CUDA TP grid requires an accessible CUDA device")
 
@@ -208,59 +295,163 @@ def run_cuda(t, p, model, *, diagnostics, threads=64, timings=None):
             events.append(event)
 
     temperatures, inverse = np.unique(t, return_inverse=True)
-    tc_extrema = np.array([np.argmax(model.pure[:, TC]), np.argmin(model.pure[:, TC])], dtype=np.int32)
+    tc_extrema = np.array(
+        [np.argmax(model.pure[:, TC]), np.argmin(model.pure[:, TC])], dtype=np.int32
+    )
     d = cuda.to_device
     array = cuda.device_array
     record()
     td, pd = d(t), d(p)
     unique_t, matrix_index = d(temperatures), d(inverse.astype(np.int32))
     feed, pure, interaction = d(model.feed), d(model.pure), d(model.interaction)
-    cp, csp, methane, methane_cp = d(model.cp), d(model.csp), d(model.methane), d(model.methane_cp)
-    correlations, diffusion, extrema = d(model.correlations), d(model.diffusion), d(tc_extrema)
+    cp, csp, methane, methane_cp = (
+        d(model.cp),
+        d(model.csp),
+        d(model.methane),
+        d(model.methane_cp),
+    )
+    correlations, diffusion, extrema = (
+        d(model.correlations),
+        d(model.diffusion),
+        d(tc_extrema),
+    )
     record()
     matrices = array((temperatures.size, 3, COMPONENTS, COMPONENTS), np.float64)
-    count, iterations, status = array(size, np.int8), array(size, np.int32), array(size, np.int8)
-    fraction, roots, identity = array((2, size), np.float64), array((2, size), np.float64), array((2, size), np.int8)
+    count, iterations, status = (
+        array(size, np.int8),
+        array(size, np.int32),
+        array(size, np.int8),
+    )
+    fraction, roots, identity = (
+        array((2, size), np.float64),
+        array((2, size), np.float64),
+        array((2, size), np.int8),
+    )
     composition = array((2, COMPONENTS, size), np.float64)
     stage = array((2, 9, size), np.float64)
     kinematic, diffusion_sum, slots = (array((2, size), np.float64) for _ in range(3))
     values, contributions = array((7, size), np.float64), array(size, np.float64)
 
     record()
-    temperature_kernel[blocks(temperatures.size * COMPONENTS**2), threads](unique_t, pure, interaction, matrices)
+    temperature_kernel[blocks(temperatures.size * COMPONENTS**2), threads](
+        unique_t, pure, interaction, matrices
+    )
     record()
     flash_kernel[blocks(size), threads](
-        td, pd, matrix_index, matrices, feed, pure, extrema, count, fraction, composition, roots, identity,
-        iterations, status,
+        td,
+        pd,
+        matrix_index,
+        matrices,
+        feed,
+        pure,
+        extrema,
+        count,
+        fraction,
+        composition,
+        roots,
+        identity,
+        iterations,
+        status,
     )
     record()
     properties_kernel[blocks(2 * size), threads](
-        td, pd, matrix_index, matrices, pure, cp, csp, methane, methane_cp, correlations, diffusion, count,
-        composition, roots, identity, status, stage, kinematic, diffusion_sum,
+        td,
+        pd,
+        matrix_index,
+        matrices,
+        pure,
+        cp,
+        csp,
+        methane,
+        methane_cp,
+        correlations,
+        diffusion,
+        count,
+        composition,
+        roots,
+        identity,
+        status,
+        stage,
+        kinematic,
+        diffusion_sum,
     )
     record()
     mixture_kernel[blocks(size), threads](
-        count, fraction, stage, kinematic, diffusion_sum, status, values, slots, contributions,
+        count,
+        fraction,
+        stage,
+        kinematic,
+        diffusion_sum,
+        status,
+        values,
+        slots,
+        contributions,
     )
     record()
     if diagnostics:
         out = (
-            values.copy_to_host().T, count.copy_to_host(), fraction.copy_to_host().T,
-            composition.copy_to_host().transpose(2, 0, 1), roots.copy_to_host().T, identity.copy_to_host().T,
-            iterations.copy_to_host(), status.copy_to_host(), kinematic.copy_to_host().T,
-            diffusion_sum.copy_to_host().T, slots.copy_to_host().T, contributions.copy_to_host(),
+            values.copy_to_host().T,
+            count.copy_to_host(),
+            fraction.copy_to_host().T,
+            composition.copy_to_host().transpose(2, 0, 1),
+            roots.copy_to_host().T,
+            identity.copy_to_host().T,
+            iterations.copy_to_host(),
+            status.copy_to_host(),
+            kinematic.copy_to_host().T,
+            diffusion_sum.copy_to_host().T,
+            slots.copy_to_host().T,
+            contributions.copy_to_host(),
         )
     else:
         out = contributions.copy_to_host(), status.copy_to_host()
     record()
     if timings is not None:
         events[-1].synchronize()
-        stages = ("upload", "allocate", "temperature", "flash", "properties", "mixture", "readback")
-        timings.update({name: cuda.event_elapsed_time(events[i], events[i + 1]) for i, name in enumerate(stages)})
+        stages = (
+            "upload",
+            "allocate",
+            "temperature",
+            "flash",
+            "properties",
+            "mixture",
+            "readback",
+        )
+        timings.update(
+            {
+                name: cuda.event_elapsed_time(events[i], events[i + 1])
+                for i, name in enumerate(stages)
+            }
+        )
         buffers = (
-            td, pd, unique_t, matrix_index, feed, pure, interaction, cp, csp, methane, methane_cp, correlations,
-            diffusion, extrema, matrices, count, iterations, status, fraction, roots, identity, composition, stage,
-            kinematic, diffusion_sum, slots, values, contributions,
+            td,
+            pd,
+            unique_t,
+            matrix_index,
+            feed,
+            pure,
+            interaction,
+            cp,
+            csp,
+            methane,
+            methane_cp,
+            correlations,
+            diffusion,
+            extrema,
+            matrices,
+            count,
+            iterations,
+            status,
+            fraction,
+            roots,
+            identity,
+            composition,
+            stage,
+            kinematic,
+            diffusion_sum,
+            slots,
+            values,
+            contributions,
         )
         timings["explicit_device_bytes"] = sum(buffer.nbytes for buffer in buffers)
         timings["upload_bytes"] = sum(buffer.nbytes for buffer in buffers[:14])

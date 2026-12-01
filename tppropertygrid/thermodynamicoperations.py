@@ -1,4 +1,5 @@
 """Thermodynamic operations for independently indexed TP states."""
+
 import numpy as np
 
 from ._cpu import CpuBackend
@@ -26,9 +27,12 @@ class ThermodynamicOperations:
         temperature, pressure = np.broadcast_arrays(
             np.asarray(T_K, dtype=np.float64), np.asarray(P_bar, dtype=np.float64)
         )
-        if (np.any((temperature <= 0) | ~np.isfinite(temperature))
-                or np.any((pressure <= 0) | ~np.isfinite(pressure))):
-            raise ValueError("Temperature and absolute pressure must be positive finite numbers")
+        if np.any((temperature <= 0) | ~np.isfinite(temperature)) or np.any(
+            (pressure <= 0) | ~np.isfinite(pressure)
+        ):
+            raise ValueError(
+                "Temperature and absolute pressure must be positive finite numbers"
+            )
         return self._backend.evaluate(self.system.model, temperature, pressure)
 
     def _checksum_inputs(self, temperature, pressure):
@@ -37,4 +41,6 @@ class ThermodynamicOperations:
 
 def evaluate_tp_batch(model: Model, T_K, P_bar, *, backend="cpu") -> BatchResult:
     """Solve independently indexed dry PT states. Inputs broadcast to a common shape."""
-    return ThermodynamicOperations(SystemPrEos(model), backend=backend).evaluate_tp_batch(T_K, P_bar)
+    return ThermodynamicOperations(
+        SystemPrEos(model), backend=backend
+    ).evaluate_tp_batch(T_K, P_bar)

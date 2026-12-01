@@ -1,4 +1,5 @@
 """CUDA TP flash for the dry, 20-component classic PR benchmark."""
+
 import math
 
 from numba import cuda, float64
@@ -128,7 +129,9 @@ def split_residual(T, P, feed, log_k, aij, pure, y, x, residual):
 
 
 @cuda.jit(device=True)
-def split_newton(T, P, feed, log_k, aij, pure, change, error, trial_y, trial_x, trial, residual):
+def split_newton(
+    T, P, feed, log_k, aij, pure, change, error, trial_y, trial_x, trial, residual
+):
     jacobian = cuda.local.array((COMPONENTS, COMPONENTS), float64)
     direction = cuda.local.array(COMPONENTS, float64)
     for i in range(COMPONENTS):
@@ -146,7 +149,9 @@ def split_newton(T, P, feed, log_k, aij, pure, change, error, trial_y, trial_x, 
     for _ in range(6):
         for i in range(COMPONENTS):
             trial[i] = log_k[i] + step * direction[i]
-        beta, _, _ = split_residual(T, P, feed, trial, aij, pure, trial_y, trial_x, residual)
+        beta, _, _ = split_residual(
+            T, P, feed, trial, aij, pure, trial_y, trial_x, residual
+        )
         if 0 < beta < 1 and max_abs(residual) < 0.5 * error:
             return True
         step *= 0.5
@@ -175,7 +180,20 @@ def split(T, P, feed, seed, aij, pure, y, x):
                 return beta, zv, zl, iteration, OK
             break
         if iteration % 20 == 0 and 0 < beta < 1 and error < 1e-3:
-            if split_newton(T, P, feed, log_k, aij, pure, change, error, trial_y, trial_x, trial, residual):
+            if split_newton(
+                T,
+                P,
+                feed,
+                log_k,
+                aij,
+                pure,
+                change,
+                error,
+                trial_y,
+                trial_x,
+                trial,
+                residual,
+            ):
                 for i in range(COMPONENTS):
                     log_k[i] = trial[i]
                     previous[i] = 0.0
@@ -186,9 +204,14 @@ def split(T, P, feed, seed, aij, pure, y, x):
             if trial_step > 1:
                 for i in range(COMPONENTS):
                     trial[i] = log_k[i] + trial_step * change[i]
-                trial_beta, _, _ = split_residual(T, P, feed, trial, aij, pure, trial_y, trial_x, residual)
-                if (0 < trial_beta < 1 and max_abs(residual) < error
-                        and max_difference(trial_x, trial_y) > 0.25 * max_difference(x, y)):
+                trial_beta, _, _ = split_residual(
+                    T, P, feed, trial, aij, pure, trial_y, trial_x, residual
+                )
+                if (
+                    0 < trial_beta < 1
+                    and max_abs(residual) < error
+                    and max_difference(trial_x, trial_y) > 0.25 * max_difference(x, y)
+                ):
                     step = trial_step
         for i in range(COMPONENTS):
             log_k[i] += step * change[i]
@@ -272,7 +295,9 @@ def minimize_tpd(T, P, x, potential, aij, pure, gradient, direction, candidate):
             phase_into(T, P, candidate, aij, pure, 0, gradient)
             value = 0.0
             for i in range(COMPONENTS):
-                value += candidate[i] * (math.log(candidate[i]) + gradient[i] - potential[i])
+                value += candidate[i] * (
+                    math.log(candidate[i]) + gradient[i] - potential[i]
+                )
             if value < distance - 1e-15:
                 for i in range(COMPONENTS):
                     x[i] = candidate[i]
@@ -331,7 +356,9 @@ def stability(T, P, potential, x, aij, pure):
         for i in range(COMPONENTS):
             x[i] += step * change[i]
             previous[i] = change[i]
-    distance, descent_iterations, done = minimize_tpd(T, P, x, potential, aij, pure, trial, change, previous)
+    distance, descent_iterations, done = minimize_tpd(
+        T, P, x, potential, aij, pure, trial, change, previous
+    )
     return distance, iteration + descent_iterations, done
 
 
@@ -347,7 +374,9 @@ def store_split(state, beta, y, x, zv, zl, fraction, composition, roots, identit
 
 
 @cuda.jit(device=True)
-def flash_state(state, T, P, feed, aij, pure, tc_extrema, fraction, composition, roots, identity):
+def flash_state(
+    state, T, P, feed, aij, pure, tc_extrema, fraction, composition, roots, identity
+):
     potential = cuda.local.array(COMPONENTS, float64)
     z, _, b = phase_into(T, P, feed, aij, pure, 0, potential)
     if not math.isfinite(z):
@@ -358,7 +387,9 @@ def flash_state(state, T, P, feed, aij, pure, tc_extrema, fraction, composition,
     x = cuda.local.array(COMPONENTS, float64)
     trial = cuda.local.array(COMPONENTS, float64)
     for i in range(COMPONENTS):
-        seed[i] = math.log(pure[i, PC] / P) + 5.373 * (1 + pure[i, OMEGA]) * (1 - pure[i, TC] / T)
+        seed[i] = math.log(pure[i, PC] / P) + 5.373 * (1 + pure[i, OMEGA]) * (
+            1 - pure[i, TC] / T
+        )
         wilson[i] = math.exp(seed[i])
         potential[i] += math.log(feed[i])
     iterations = 0
@@ -367,7 +398,9 @@ def flash_state(state, T, P, feed, aij, pure, tc_extrema, fraction, composition,
         beta, zv, zl, elapsed, status = split(T, P, feed, seed, aij, pure, y, x)
         iterations += elapsed
         if status == OK:
-            store_split(state, beta, y, x, zv, zl, fraction, composition, roots, identity)
+            store_split(
+                state, beta, y, x, zv, zl, fraction, composition, roots, identity
+            )
             return 2, iterations, OK
     converged, unstable = True, False
     for i_trial in range(4):
@@ -394,7 +427,18 @@ def flash_state(state, T, P, feed, aij, pure, tc_extrema, fraction, composition,
                 beta, zv, zl, elapsed, status = split(T, P, feed, seed, aij, pure, y, x)
                 iterations += elapsed
                 if status == OK:
-                    store_split(state, beta, y, x, zv, zl, fraction, composition, roots, identity)
+                    store_split(
+                        state,
+                        beta,
+                        y,
+                        x,
+                        zv,
+                        zl,
+                        fraction,
+                        composition,
+                        roots,
+                        identity,
+                    )
                     return 2, iterations, OK
     if unstable or not converged:
         return 0, iterations, FLASH_LIMIT if unstable else STABILITY_LIMIT
@@ -408,8 +452,22 @@ def flash_state(state, T, P, feed, aij, pure, tc_extrema, fraction, composition,
 
 def _build_flash_kernel(specification):
     @cuda.jit(fastmath=False, cache=True)
-    def flash_kernel(T, P, matrix_indices, attraction, feed, pure, tc_extrema,
-                     count, fraction, composition, roots, identity, iterations, status):
+    def flash_kernel(
+        T,
+        P,
+        matrix_indices,
+        attraction,
+        feed,
+        pure,
+        tc_extrema,
+        count,
+        fraction,
+        composition,
+        roots,
+        identity,
+        iterations,
+        status,
+    ):
         state = cuda.grid(1)
         if state >= T.size:
             return
@@ -420,8 +478,17 @@ def _build_flash_kernel(specification):
             for i in range(specification[0]):
                 composition[slot, i, state] = math.nan
         count[state], iterations[state], status[state] = flash_state(
-            state, T[state], P[state], feed, attraction[matrix_indices[state], 0], pure,
-            tc_extrema, fraction, composition, roots, identity,
+            state,
+            T[state],
+            P[state],
+            feed,
+            attraction[matrix_indices[state], 0],
+            pure,
+            tc_extrema,
+            fraction,
+            composition,
+            roots,
+            identity,
         )
 
     return flash_kernel

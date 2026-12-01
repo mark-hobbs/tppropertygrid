@@ -1,4 +1,5 @@
 """Create an offline model pack from the live-object Java export."""
+
 import argparse
 import csv
 import hashlib
@@ -28,7 +29,9 @@ def pack(directory, jar):
             for row in csv.DictReader(file, delimiter="\t")
         ]
     with (directory / "interactions.tsv").open() as file:
-        interactions = [[float(value) for value in row] for row in csv.reader(file, delimiter="\t")]
+        interactions = [
+            [float(value) for value in row] for row in csv.reader(file, delimiter="\t")
+        ]
     with (directory / "model.tsv").open() as file:
         flags = {key: scalar(value) for key, value in csv.reader(file, delimiter="\t")}
     transport = {}
@@ -56,7 +59,9 @@ def pack(directory, jar):
         raise ValueError("Unexpected feed normalization")
     if len(interactions) != n or any(len(row) != n for row in interactions):
         raise ValueError("Unexpected interaction matrix shape")
-    if any(interactions[i][j] != interactions[j][i] for i in range(n) for j in range(n)):
+    if any(
+        interactions[i][j] != interactions[j][i] for i in range(n) for j in range(n)
+    ):
         raise ValueError("Asymmetric classic mixing interaction matrix")
     if interactions[0][1] != -0.019997 or interactions[1][2] != 0.12:
         raise ValueError("Unexpected non-hydrocarbon interactions")
