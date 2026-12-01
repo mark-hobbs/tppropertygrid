@@ -16,7 +16,9 @@ def processor_cache(tmp_path, monkeypatch):
 
 def test_processor_download_and_offline_reuse(processor_cache, monkeypatch):
     data = b"test processor"
-    monkeypatch.setattr(benchmark, "JMH_PROCESSOR_SHA256", hashlib.sha256(data).hexdigest())
+    monkeypatch.setattr(
+        benchmark, "JMH_PROCESSOR_SHA256", hashlib.sha256(data).hexdigest()
+    )
     requests = []
 
     def download(url, *, timeout):
@@ -33,10 +35,15 @@ def test_processor_download_and_offline_reuse(processor_cache, monkeypatch):
 
 
 def test_processor_reuses_maven_repository(processor_cache, tmp_path, monkeypatch):
-    processor = tmp_path / "maven/org/openjdk/jmh/jmh-generator-annprocess/1.37/jmh-generator-annprocess-1.37.jar"
+    processor = (
+        tmp_path
+        / "maven/org/openjdk/jmh/jmh-generator-annprocess/1.37/jmh-generator-annprocess-1.37.jar"
+    )
     processor.parent.mkdir(parents=True)
     processor.write_bytes(b"existing processor")
-    monkeypatch.setattr(benchmark, "urlopen", lambda *a, **k: pytest.fail("unexpected download"))
+    monkeypatch.setattr(
+        benchmark, "urlopen", lambda *a, **k: pytest.fail("unexpected download")
+    )
     assert benchmark._jmh_processor() == processor
     assert not processor_cache.exists()
 
@@ -49,7 +56,11 @@ def test_processor_failed_download_is_not_cached(processor_cache, monkeypatch, f
         return BytesIO(b"invalid download")
 
     monkeypatch.setattr(benchmark, "urlopen", download)
-    error, message = (RuntimeError, "Check network access") if failure == "network" else (ValueError, "checksum mismatch")
+    error, message = (
+        (RuntimeError, "Check network access")
+        if failure == "network"
+        else (ValueError, "checksum mismatch")
+    )
     with pytest.raises(error, match=message):
         benchmark._jmh_processor()
     assert not processor_cache.exists()
