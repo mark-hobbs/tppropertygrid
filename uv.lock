@@ -2691,6 +2691,7 @@ cuda = [
 ]
 notebook = [
     { name = "jupyterlab" },
+    { name = "matplotlib" },
 ]
 test = [
     { name = "matplotlib" },
@@ -2700,6 +2701,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "jupyterlab", marker = "extra == 'notebook'", specifier = ">=4" },
+    { name = "matplotlib", marker = "extra == 'notebook'", specifier = ">=3.9" },
     { name = "matplotlib", marker = "extra == 'test'", specifier = ">=3.9" },
     { name = "numba", specifier = "==0.65.1" },
     { name = "numba-cuda", extras = ["cu12"], marker = "extra == 'cuda'", specifier = "==0.30.2" },

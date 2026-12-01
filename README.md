@@ -40,16 +40,16 @@ The getters accept the units used in the Java benchmark. The setters also accept
 
 ## Java and Python benchmark notebook
 
-The notebook compares the pinned Java JMH benchmark with the serial CPU, parallel CPU and CUDA Python backends on the same 150 × 150 grid. It includes a saved timing and checksum comparison. [Benchmark notebook](benchmark.ipynb)
+The notebook compares the pinned Java JMH benchmark with the serial CPU, parallel CPU and CUDA Python backends. Set `pressures` and `temperatures` in the configuration cell to change the grid used for timings, checksums and phase maps. Both default to 150. [Benchmark notebook](benchmark.ipynb)
 
-To rerun it, set `JAVA_HOME` to Java 17 or make Java 17 available at `reference-output/java17` or on `PATH`. Place the pinned benchmark JAR at `reference-output/benchmarks.jar` or pass its path as `jar` to `run_java` in the notebook. To build the JAR, install Git and Maven and check out the pinned benchmark from the repository root.
+To rerun it, set `JAVA_HOME` to Java 17 or make Java 17 available at `reference-output/java17` or on `PATH`. Place the pinned benchmark JAR at `reference-output/benchmarks.jar` or pass its path to `JavaBenchmark(jar=...)` in the notebook. To build the JAR, install Git and Maven and check out the pinned benchmark from the repository root.
 
 ```sh
 git clone https://github.com/equinor/neqsim-benchmark.git neqsim-benchmark
 git -C neqsim-benchmark checkout --detach 300ee17e2bb9fe0c811e7a12e15a178c1f1f3b76
 ```
 
-The runner builds from that checkout when the default JAR is absent or when you set `jar=None`. Launch JupyterLab from the repository root and run all cells.
+The runner builds from that checkout when the default JAR is absent or when you set `jar=None`. At other resolutions, the Java runner compiles a small JMH entry point that calls the same NeqSim grid function with the selected dimensions. This uses `javac` and the JMH 1.37 annotation processor. Maven fetches the processor if it is missing from the local Maven repository. Launch JupyterLab from the repository root and run all cells.
 
 ```sh
 uv sync --extra notebook --extra cuda

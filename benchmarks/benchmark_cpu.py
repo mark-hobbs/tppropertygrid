@@ -8,22 +8,24 @@ import platform
 import time
 
 
-def invoke(run, size, backend):
+def invoke(run, pressures, temperatures, backend):
     started = time.perf_counter()
-    checksum = run(size, size, backend=backend)
+    checksum = run(pressures, temperatures, backend=backend)
     return {"seconds": time.perf_counter() - started, "checksum": checksum}
 
 
-def profile_cuda(size):
+def profile_cuda(pressures, temperatures):
     import numpy as np
 
     from benchmarks.benchmark_cuda_phase import gpu_info
     from tppropertygrid import load_model
     from tppropertygrid.cuda_grid import flash_kernel, run_cuda
 
-    temperature = (273.15 - 20.0) + 170.0 * np.arange(size) / max(1, size - 1)
-    pressure = 1.0 + 249.0 * np.arange(size) / max(1, size - 1)
-    t, p = np.repeat(temperature, size), np.tile(pressure, size)
+    temperature = (273.15 - 20.0) + 170.0 * np.arange(temperatures) / max(
+        1, temperatures - 1
+    )
+    pressure = 1.0 + 249.0 * np.arange(pressures) / max(1, pressures - 1)
+    t, p = np.repeat(temperature, pressures), np.tile(pressure, temperatures)
     model = load_model()
     events_ms = {}
     run_cuda(t, p, model, diagnostics=False, timings=events_ms)
@@ -32,7 +34,11 @@ def profile_cuda(size):
     )
     return {
         "gpu": gpu_info(),
-        "side_length": size,
+        **(
+            {"side_length": pressures}
+            if pressures == temperatures
+            else {"pressures": pressures, "temperatures": temperatures}
+        ),
         "event_intervals": events_ms,
         "flash_registers_per_thread": max(flash_kernel.get_regs_per_thread().values()),
         "flash_local_bytes_per_thread": max(
@@ -55,7 +61,11 @@ def profile_cuda(size):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=("cpu", "parallel", "cuda"), default="cpu")
-    parser.add_argument("--sizes", nargs="+", type=int, default=(1, 5, 32, 75, 150))
+    grid = parser.add_mutually_exclusive_group()
+    grid.add_argument("--sizes", nargs="+", type=int, default=(1, 5, 32, 75, 150))
+    grid.add_argument(
+        "--shape", nargs=2, type=int, metavar=("PRESSURES", "TEMPERATURES")
+    )
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument(
         "--cuda-profile",
@@ -63,8 +73,11 @@ if __name__ == "__main__":
         help="record CUDA stage events after the wall-time run",
     )
     args = parser.parse_args()
-    if min(args.sizes) <= 0 or args.repeats <= 0:
-        parser.error("sizes and repeats must be positive")
+    shapes = (
+        [tuple(args.shape)] if args.shape else [(size, size) for size in args.sizes]
+    )
+    if min(map(min, shapes)) <= 0 or args.repeats <= 0:
+        parser.error("grid dimensions and repeats must be positive")
     if args.cuda_profile and args.backend != "cuda":
         parser.error("--cuda-profile requires --backend cuda")
 
@@ -87,11 +100,15 @@ if __name__ == "__main__":
     }
     if args.backend == "cuda":
         report["numba_cuda"] = importlib.metadata.version("numba-cuda")
-    for size in args.sizes:
+    for pressures, temperatures in shapes:
         samples = [
-            invoke(property_grid, size, args.backend) for _ in range(args.repeats + 1)
+            invoke(property_grid, pressures, temperatures, args.backend)
+            for _ in range(args.repeats + 1)
         ]
+        size = pressures if pressures == temperatures else f"{temperatures}x{pressures}"
         report["sizes"][size] = {"warmup": samples[0], "measurements": samples[1:]}
     if args.cuda_profile:
-        report["profile"] = profile_cuda(max(args.sizes))
+        report["profile"] = profile_cuda(
+            *max(shapes, key=lambda shape: shape[0] * shape[1])
+        )
     print(json.dumps(report, indent=2))

@@ -1,9 +1,12 @@
 """Run and compare the full-grid Java and Python benchmarks from the notebook."""
 
 from dataclasses import dataclass
+from functools import cached_property
 import json
+import operator
 import os
 from pathlib import Path
+import shutil
 from statistics import median
 import subprocess
 import sys
@@ -14,6 +17,7 @@ REFERENCE_OUTPUT = REPO / "reference-output"
 DEFAULT_JAR = REFERENCE_OUTPUT / "benchmarks.jar"
 BENCHMARK_COMMIT = "300ee17e2bb9fe0c811e7a12e15a178c1f1f3b76"
 GRID_SIZE = 150
+JMH_VERSION = "1.37"
 JVM_ARGS = ("-Xms512m", "-Xmx2g")
 
 
@@ -23,6 +27,14 @@ class BenchmarkResult:
     samples_ms: list[float]
     checksum: float
     first_call_ms: float | None = None
+    shape: tuple[int, int] = (GRID_SIZE, GRID_SIZE)
+
+
+def _grid_dimensions(pressures, temperatures):
+    pressures, temperatures = operator.index(pressures), operator.index(temperatures)
+    if min(pressures, temperatures) < 1:
+        raise ValueError("Grid dimensions must be positive integers")
+    return pressures, temperatures
 
 
 def _command_output(args, *, cwd=REPO, env=None):
@@ -81,64 +93,188 @@ def _build_jar(java_home):
     return checkout / "target" / "benchmarks.jar"
 
 
-def run_java(*, repeats=3, jar=DEFAULT_JAR):
-    """Time the upstream JMH benchmark and read its checksum in a separate JVM."""
-    java, java_home = _java17()
-    if jar == DEFAULT_JAR and not DEFAULT_JAR.is_file():
-        jar = None
-    benchmark_jar = _build_jar(java_home) if jar is None else Path(jar).resolve()
-    if not benchmark_jar.is_file():
-        raise FileNotFoundError(benchmark_jar)
-
-    jmh_options = "-bm avgt -tu ms -t 1 -f 1 -wf 0 -wi 1 -w 1ms -r 1ms".split()
-    print("Running Java JMH on the full grid…", flush=True)
-    with TemporaryDirectory(prefix="tp-grid-jmh-") as tmp:
-        report_path = Path(tmp) / "jmh.json"
+def _jmh_processor(java_home):
+    artifact = "jmh-generator-annprocess"
+    repository = Path(
+        os.environ.get("MAVEN_REPOSITORY", Path.home() / ".m2/repository")
+    )
+    repository = repository.expanduser().resolve()
+    processor = (
+        repository
+        / f"org/openjdk/jmh/{artifact}/{JMH_VERSION}/{artifact}-{JMH_VERSION}.jar"
+    )
+    if not processor.is_file():
+        if shutil.which("mvn") is None:
+            raise FileNotFoundError(
+                f"Install Maven to fetch the JMH annotation processor, or place it at {processor}."
+            )
+        env = {**os.environ, "JAVA_HOME": java_home} if java_home else None
         _command_output(
             [
+                "mvn",
+                "-B",
+                f"-Dmaven.repo.local={repository}",
+                "dependency:get",
+                f"-Dartifact=org.openjdk.jmh:{artifact}:{JMH_VERSION}",
+                "-Dtransitive=false",
+            ],
+            env=env,
+        )
+    return processor
+
+
+class JavaBenchmark:
+    """Reuse one resolved reference JAR for timings and diagnostic exports."""
+
+    def __init__(self, jar=DEFAULT_JAR):
+        self.jar = jar
+
+    @cached_property
+    def _installation(self):
+        java, java_home = _java17()
+        jar = self.jar
+        if jar == DEFAULT_JAR and not DEFAULT_JAR.is_file():
+            jar = None
+        benchmark_jar = _build_jar(java_home) if jar is None else Path(jar).resolve()
+        if not benchmark_jar.is_file():
+            raise FileNotFoundError(benchmark_jar)
+        return java, java_home, benchmark_jar
+
+    def _export(self, *args):
+        java, _, jar = self._installation
+        return _command_output(
+            [
                 java,
-                "-jar",
-                str(benchmark_jar),
-                r".*PropertyTableBenchmark\.tpPropertyGrid$",
-                *jmh_options,
-                "-i",
-                str(repeats),
-                "-jvmArgs",
-                " ".join(JVM_ARGS),
-                "-foe",
-                "true",
-                "-rf",
-                "json",
-                "-rff",
-                str(report_path),
+                *JVM_ARGS,
+                "--class-path",
+                str(jar),
+                str(Path(__file__).with_name("Export.java")),
+                *map(str, args),
             ]
         )
-        (report,) = json.loads(report_path.read_text())
-        (samples_ms,) = report["primaryMetric"]["rawData"]
 
-    print(f"Computing the Java {report['jdkVersion']} checksum…", flush=True)
-    checksum_output = _command_output(
-        [
+    def _jmh_command(self, directory, pressures, temperatures):
+        java, java_home, jar = self._installation
+        if (pressures, temperatures) == (GRID_SIZE, GRID_SIZE):
+            return [
+                java,
+                "-jar",
+                str(jar),
+                r".*PropertyTableBenchmark\.tpPropertyGrid$",
+            ]
+
+        javac = str(Path(java_home) / "bin" / "javac") if java_home else "javac"
+        processor = _jmh_processor(java_home)
+        _command_output(
+            [
+                javac,
+                "--release",
+                "17",
+                "-cp",
+                str(jar),
+                "-processorpath",
+                os.pathsep.join((str(processor), str(jar))),
+                "-processor",
+                "org.openjdk.jmh.generators.BenchmarkProcessor",
+                "-d",
+                str(directory),
+                str(Path(__file__).with_name("ConfigurablePropertyGridBenchmark.java")),
+            ]
+        )
+        classpath = os.pathsep.join((str(directory), str(jar)))
+        return [
             java,
-            *JVM_ARGS,
-            "--class-path",
-            str(benchmark_jar),
-            str(Path(__file__).with_name("Export.java")),
-            "checksum",
-            str(GRID_SIZE),
-            str(GRID_SIZE),
+            "-cp",
+            classpath,
+            "org.openjdk.jmh.Main",
+            r".*ConfigurablePropertyGridBenchmark\.propertyGrid$",
+            "-p",
+            f"pressures={pressures}",
+            "-p",
+            f"temperatures={temperatures}",
         ]
+
+    def run(self, *, pressures=GRID_SIZE, temperatures=GRID_SIZE, repeats=3):
+        """Time the selected grid with JMH and read its checksum in a separate JVM."""
+        pressures, temperatures = _grid_dimensions(pressures, temperatures)
+        jmh_options = "-bm avgt -tu ms -t 1 -f 1 -wf 0 -wi 1 -w 1ms -r 1ms".split()
+        with TemporaryDirectory(prefix="tp-grid-jmh-") as tmp:
+            report_path = Path(tmp) / "jmh.json"
+            command = self._jmh_command(Path(tmp), pressures, temperatures)
+            print(
+                f"Running Java JMH on the {temperatures} × {pressures} grid…",
+                flush=True,
+            )
+            _command_output(
+                [
+                    *command,
+                    *jmh_options,
+                    "-i",
+                    str(repeats),
+                    "-jvmArgs",
+                    " ".join(JVM_ARGS),
+                    "-foe",
+                    "true",
+                    "-rf",
+                    "json",
+                    "-rff",
+                    str(report_path),
+                ]
+            )
+            (report,) = json.loads(report_path.read_text())
+            (samples_ms,) = report["primaryMetric"]["rawData"]
+
+        print(f"Computing the Java {report['jdkVersion']} checksum…", flush=True)
+        checksum = float(
+            self._export("checksum", pressures, temperatures).splitlines()[-1]
+        )
+        return BenchmarkResult(
+            "Java JMH (1 thread)", samples_ms, checksum, shape=(temperatures, pressures)
+        )
+
+    def phase_grid(self, *, pressures=GRID_SIZE, temperatures=GRID_SIZE):
+        """Export the serial Java grid outside the timing runs."""
+        from benchmarks.check import read_export
+
+        pressures, temperatures = _grid_dimensions(pressures, temperatures)
+        print(
+            f"Exporting the Java {temperatures} × {pressures} phase grid…", flush=True
+        )
+        with TemporaryDirectory(prefix="tp-grid-java-phases-") as tmp:
+            self._export("SERIAL", tmp, pressures, temperatures)
+            return read_export(
+                Path(tmp) / f"{temperatures}x{pressures}-serial.tsv.gz",
+                temperatures,
+                pressures,
+            )
+
+
+def run_java(
+    *, pressures=GRID_SIZE, temperatures=GRID_SIZE, repeats=3, jar=DEFAULT_JAR
+):
+    """Run Java JMH with a new benchmark runner."""
+    return JavaBenchmark(jar).run(
+        pressures=pressures, temperatures=temperatures, repeats=repeats
     )
-    checksum = float(checksum_output.splitlines()[-1])
-    return BenchmarkResult("Java JMH (1 thread)", samples_ms, checksum)
 
 
-def run_python(backends, *, repeats=3, parallel_threads=2):
+def run_python(
+    backends,
+    *,
+    pressures=GRID_SIZE,
+    temperatures=GRID_SIZE,
+    repeats=3,
+    parallel_threads=2,
+):
     """Time each requested backend in a fresh Python process."""
+    pressures, temperatures = _grid_dimensions(pressures, temperatures)
     results = []
     for backend in backends:
         threads = parallel_threads if backend == "parallel" else 1
-        print(f"Running Python ({backend}) on the full grid…", flush=True)
+        print(
+            f"Running Python ({backend}) on the {temperatures} × {pressures} grid…",
+            flush=True,
+        )
         output = _command_output(
             [
                 sys.executable,
@@ -146,14 +282,15 @@ def run_python(backends, *, repeats=3, parallel_threads=2):
                 "benchmarks.benchmark_cpu",
                 "--backend",
                 backend,
-                "--sizes",
-                str(GRID_SIZE),
+                "--shape",
+                str(pressures),
+                str(temperatures),
                 "--repeats",
                 str(repeats),
             ],
             env={**os.environ, "NUMBA_NUM_THREADS": str(threads)},
         )
-        runs = json.loads(output)["sizes"][str(GRID_SIZE)]
+        (runs,) = json.loads(output)["sizes"].values()
         measurements = runs["measurements"]
         if backend == "cuda":
             label = "Python CUDA"
@@ -166,6 +303,7 @@ def run_python(backends, *, repeats=3, parallel_threads=2):
                 [sample["seconds"] * 1000 for sample in measurements],
                 measurements[-1]["checksum"],
                 first_call_ms=runs["warmup"]["seconds"] * 1000,
+                shape=(temperatures, pressures),
             )
         )
     return results
@@ -173,8 +311,16 @@ def run_python(backends, *, repeats=3, parallel_threads=2):
 
 def comparison_markdown(java, python):
     """Format the warm timings, first calls and checksum differences as one table."""
+    python = tuple(python)
+    if any(result.shape != java.shape for result in python):
+        raise ValueError(
+            "Run Java and Python at the same grid resolution before comparing"
+        )
+    temperatures, pressures = java.shape
     java_median_ms = median(java.samples_ms)
     rows = [
+        f"**Grid size {temperatures} × {pressures} (temperature × pressure)**",
+        "",
         "| Implementation | Warm samples (ms) | Warm median (ms) | Python first call (ms) | Speedup vs Java | Checksum | Δ vs Java |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
