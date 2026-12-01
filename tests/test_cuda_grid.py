@@ -3,10 +3,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from reference.check import compare
-from tppropertygrid import evaluate_tp_batch, load_model, property_grid
+from benchmarks.check import compare
+from tppropertygrid import (
+    SystemPrEos,
+    ThermodynamicOperations,
+    evaluate_tp_batch,
+    load_model,
+    property_grid,
+)
 
-FIXTURES = Path(__file__).resolve().parents[1] / "reference" / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +59,20 @@ def test_cuda_off_grid_and_auxiliary_outputs(cuda):
     composition = np.where(active[..., None], gpu.composition, 0.0)
     residual = np.sum(gpu.beta[..., None] * composition, axis=-2) - model.feed
     assert np.max(np.abs(residual)) < 1e-8
+
+
+def test_cuda_fluid_lifecycle(cuda):
+    fluid = SystemPrEos(load_model(), temperature=273.15 - 20.0, pressure=1.0)
+    operations = ThermodynamicOperations(fluid, backend="cuda")
+    operations.TPflash()
+    assert fluid.getNumberOfPhases() == 2
+    assert fluid.getPhase(0).getPhaseTypeName() == "gas"
+    with pytest.raises(RuntimeError, match="initProperties"):
+        fluid.getSoundSpeed()
+    fluid.initProperties(checksum_only=True)
+    assert fluid.getChecksum() == property_grid(1, 1, backend="cuda")
+    assert fluid.getChecksum() == fluid.getResult().checksum
+    assert fluid.getSoundSpeed() > 0
 
 
 def test_cuda_near_critical_recovery_and_launch_geometry(cuda):

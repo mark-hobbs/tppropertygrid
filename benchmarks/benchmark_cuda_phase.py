@@ -12,7 +12,7 @@ import time
 import numpy as np
 from numba import cuda, get_num_threads, njit, prange, set_num_threads
 
-from reference.check import load_fixture
+from benchmarks.check import load_fixture
 from tppropertygrid import load_model
 from tppropertygrid.cuda_phase import evaluate_phases_cuda, phase_kernel
 from tppropertygrid.eos import attraction, phase

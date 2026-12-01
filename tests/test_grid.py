@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from reference.check import compare
+from benchmarks.check import compare
 from tppropertygrid import (
     PropertyGrid,
     SystemPrEos,
@@ -17,7 +17,7 @@ from tppropertygrid.eos import attraction, cubic_extrema, phase, phase_caloric
 from tppropertygrid.model import R
 from tppropertygrid.transport import phase_diffusion, pfct
 
-FIXTURES = Path(__file__).resolve().parents[1] / "reference" / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +66,14 @@ def test_object_api_and_phase_views(model):
     operations = ThermodynamicOperations(SystemPrEos(model))
     grid = PropertyGrid(operations)
     table = grid.evaluate(pressures=1, temperatures=1, diagnostics=True)
-    scalar = operations.evaluate_tp_batch(table.temperature[0, 0], table.pressure[0, 0])
+    temperature, pressure = table.temperature[0, 0], table.pressure[0, 0]
+    scalar = operations.TPflash(temperature, pressure)
+    assert (
+        operations.evaluate_tp_batch(temperature, pressure).checksum == scalar.checksum
+    )
+    assert (
+        operations.TPflash(temperature, pressure, checksum_only=True) == scalar.checksum
+    )
 
     assert (
         scalar.checksum == table.checksum == grid.evaluate(pressures=1, temperatures=1)
@@ -81,6 +88,54 @@ def test_object_api_and_phase_views(model):
     assert table.composition.flags.writeable
     with pytest.raises(IndexError):
         table.phases_at(0)
+
+
+def test_java_fluid_lifecycle(model):
+    fluid = SystemPrEos(model)
+    operations = ThermodynamicOperations(fluid)
+    fluid.setTemperature(253.15)
+    fluid.setPressure(1.0)
+    with pytest.raises(RuntimeError, match="TPflash"):
+        fluid.initProperties()
+
+    assert operations.TPflash() is None
+    assert fluid.getNumberOfPhases() == 2
+    assert fluid.getPhase(0).getPhaseTypeName() == "gas"
+    assert fluid.getPhase(1).getPhaseTypeName() == "oil"
+    with pytest.raises(RuntimeError, match="initProperties"):
+        fluid.getDensity("kg/m3")
+
+    assert fluid.initProperties() is None
+    first = fluid.getResult()
+    properties = [
+        fluid.getDensity("kg/m3"),
+        fluid.getEnthalpy("kJ/kg"),
+        fluid.getEntropy("kJ/kgK"),
+        fluid.getCp("kJ/kgK"),
+        fluid.getViscosity("cP"),
+        fluid.getThermalConductivity("W/mK"),
+        fluid.getSoundSpeed(),
+    ]
+    np.testing.assert_array_equal(properties, first.properties)
+    assert fluid.getBeta(0) == first.beta[0]
+    assert fluid.getPhase(0).getZ() == first.z[0]
+    with pytest.raises(ValueError, match="positive finite"):
+        fluid.setPressure(0.0)
+    assert fluid.getResult() is first
+
+    fluid.setPressure(250.0)
+    assert fluid.getTemperature() == 253.15
+    assert fluid.getPressure() == 250.0
+    with pytest.raises(RuntimeError, match="TPflash"):
+        fluid.getNumberOfPhases()
+    with pytest.raises(RuntimeError, match="initProperties"):
+        fluid.getSoundSpeed()
+
+    operations.TPflash()
+    fluid.initProperties(checksum_only=True)
+    assert fluid.getChecksum() == evaluate_tp_batch(model, 253.15, 250.0).checksum
+    assert fluid.getDensity("kg/m3") != properties[0]
+    assert first.pressure.item() == 1.0
 
 
 def test_cubic_nearly_coincident_roots():

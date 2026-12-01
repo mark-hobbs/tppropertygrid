@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from numba import njit
 
-from reference.check import BALANCE_TOLERANCE, compare, load_fixture, ordered_sum, plot
+from benchmarks.check import BALANCE_TOLERANCE, compare, load_fixture, ordered_sum, plot
 from tppropertygrid import evaluate_tp_batch, load_model
 from tppropertygrid.eos import attraction, phase
 

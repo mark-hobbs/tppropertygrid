@@ -17,7 +17,7 @@ from .cuda_math import (
 )
 from .flash import GAS, NONFINITE_PROPERTY, OK
 from .model import A, ALPHA_M, TC
-from .results import BatchResult
+from .results import FlashedStates
 
 # A phase record holds the inputs needed by mixture assembly. Its layout keeps
 # adjacent states contiguous for every field.
@@ -239,21 +239,20 @@ mixture_kernel = _build_mixture_kernel(kernel_specification(7))
 
 
 class CudaBackend:
-    def evaluate(self, model, temperature, pressure):
-        arrays = run_cuda(
-            temperature.ravel(), pressure.ravel(), model, diagnostics=True
+    def flash(self, model, temperature, pressure):
+        read_phases, init_properties = _flash_cuda(
+            temperature.ravel(), pressure.ravel(), model
         )
-        return BatchResult._from_flat_arrays(temperature, pressure, arrays)
-
-    def checksum_inputs(self, model, temperature, pressure):
-        contributions, status = run_cuda(
-            temperature.ravel(), pressure.ravel(), model, diagnostics=False
-        )
-        return contributions, status.reshape(temperature.shape)
+        return FlashedStates(temperature, pressure, read_phases, init_properties)
 
 
 def run_cuda(t, p, model, *, diagnostics, threads=64, timings=None):
     """Return host arrays or just the contribution/status vectors for a checksum call."""
+    _, init_properties = _flash_cuda(t, p, model, threads=threads, timings=timings)
+    return init_properties(diagnostics=diagnostics)
+
+
+def _flash_cuda(t, p, model, *, threads=64, timings=None):
     if model.feed.size != COMPONENTS:
         raise ValueError(
             f"The CUDA grid requires a {COMPONENTS}-component classic PR model"
@@ -264,22 +263,23 @@ def run_cuda(t, p, model, *, diagnostics, threads=64, timings=None):
         labels = np.empty((0, 2), dtype=np.int8)
         count = np.empty(0, dtype=np.int8)
         contributions = np.empty(0, dtype=np.float64)
-        if not diagnostics:
+        phases = count, z.copy(), np.empty((0, 2, COMPONENTS)), z, labels
+
+        def init_properties(*, diagnostics):
+            if diagnostics:
+                return (
+                    np.empty((0, 7)),
+                    *phases,
+                    np.empty(0, dtype=np.int32),
+                    count.copy(),
+                    z.copy(),
+                    z.copy(),
+                    z.copy(),
+                    contributions,
+                )
             return contributions, count
-        return (
-            np.empty((0, 7)),
-            count,
-            z.copy(),
-            np.empty((0, 2, COMPONENTS)),
-            z,
-            labels,
-            np.empty(0, dtype=np.int32),
-            count.copy(),
-            z.copy(),
-            z.copy(),
-            z.copy(),
-            contributions,
-        )
+
+        return lambda: phases, init_properties
     if not cuda.is_available():
         raise RuntimeError("The CUDA TP grid requires an accessible CUDA device")
 
@@ -354,106 +354,120 @@ def run_cuda(t, p, model, *, diagnostics, threads=64, timings=None):
         status,
     )
     record()
-    properties_kernel[blocks(2 * size), threads](
-        td,
-        pd,
-        matrix_index,
-        matrices,
-        pure,
-        cp,
-        csp,
-        methane,
-        methane_cp,
-        correlations,
-        diffusion,
-        count,
-        composition,
-        roots,
-        identity,
-        status,
-        stage,
-        kinematic,
-        diffusion_sum,
-    )
-    record()
-    mixture_kernel[blocks(size), threads](
-        count,
-        fraction,
-        stage,
-        kinematic,
-        diffusion_sum,
-        status,
-        values,
-        slots,
-        contributions,
-    )
-    record()
-    if diagnostics:
-        out = (
-            values.copy_to_host().T,
+
+    def read_phases():
+        return (
             count.copy_to_host(),
             fraction.copy_to_host().T,
             composition.copy_to_host().transpose(2, 0, 1),
             roots.copy_to_host().T,
             identity.copy_to_host().T,
-            iterations.copy_to_host(),
-            status.copy_to_host(),
-            kinematic.copy_to_host().T,
-            diffusion_sum.copy_to_host().T,
-            slots.copy_to_host().T,
-            contributions.copy_to_host(),
         )
-    else:
-        out = contributions.copy_to_host(), status.copy_to_host()
-    record()
-    if timings is not None:
-        events[-1].synchronize()
-        stages = (
-            "upload",
-            "allocate",
-            "temperature",
-            "flash",
-            "properties",
-            "mixture",
-            "readback",
-        )
-        timings.update(
-            {
-                name: cuda.event_elapsed_time(events[i], events[i + 1])
-                for i, name in enumerate(stages)
-            }
-        )
-        buffers = (
-            td,
-            pd,
-            unique_t,
-            matrix_index,
-            feed,
-            pure,
-            interaction,
-            cp,
-            csp,
-            methane,
-            methane_cp,
-            correlations,
-            diffusion,
-            extrema,
-            matrices,
-            count,
-            iterations,
-            status,
-            fraction,
-            roots,
-            identity,
-            composition,
-            stage,
-            kinematic,
-            diffusion_sum,
-            slots,
-            values,
-            contributions,
-        )
-        timings["explicit_device_bytes"] = sum(buffer.nbytes for buffer in buffers)
-        timings["upload_bytes"] = sum(buffer.nbytes for buffer in buffers[:14])
-        timings["readback_bytes"] = sum(buffer.nbytes for buffer in out)
-    return out
+
+    properties_ready = False
+
+    def init_properties(*, diagnostics):
+        nonlocal properties_ready
+        if not properties_ready:
+            properties_kernel[blocks(2 * size), threads](
+                td,
+                pd,
+                matrix_index,
+                matrices,
+                pure,
+                cp,
+                csp,
+                methane,
+                methane_cp,
+                correlations,
+                diffusion,
+                count,
+                composition,
+                roots,
+                identity,
+                status,
+                stage,
+                kinematic,
+                diffusion_sum,
+            )
+            record()
+            mixture_kernel[blocks(size), threads](
+                count,
+                fraction,
+                stage,
+                kinematic,
+                diffusion_sum,
+                status,
+                values,
+                slots,
+                contributions,
+            )
+            record()
+            properties_ready = True
+        if diagnostics:
+            out = (
+                values.copy_to_host().T,
+                *read_phases(),
+                iterations.copy_to_host(),
+                status.copy_to_host(),
+                kinematic.copy_to_host().T,
+                diffusion_sum.copy_to_host().T,
+                slots.copy_to_host().T,
+                contributions.copy_to_host(),
+            )
+        else:
+            out = contributions.copy_to_host(), status.copy_to_host()
+        record()
+        if timings is not None:
+            events[-1].synchronize()
+            stages = (
+                "upload",
+                "allocate",
+                "temperature",
+                "flash",
+                "properties",
+                "mixture",
+                "readback",
+            )
+            timings.update(
+                {
+                    name: cuda.event_elapsed_time(events[i], events[i + 1])
+                    for i, name in enumerate(stages)
+                }
+            )
+            buffers = (
+                td,
+                pd,
+                unique_t,
+                matrix_index,
+                feed,
+                pure,
+                interaction,
+                cp,
+                csp,
+                methane,
+                methane_cp,
+                correlations,
+                diffusion,
+                extrema,
+                matrices,
+                count,
+                iterations,
+                status,
+                fraction,
+                roots,
+                identity,
+                composition,
+                stage,
+                kinematic,
+                diffusion_sum,
+                slots,
+                values,
+                contributions,
+            )
+            timings["explicit_device_bytes"] = sum(buffer.nbytes for buffer in buffers)
+            timings["upload_bytes"] = sum(buffer.nbytes for buffer in buffers[:14])
+            timings["readback_bytes"] = sum(buffer.nbytes for buffer in out)
+        return out
+
+    return read_phases, init_properties

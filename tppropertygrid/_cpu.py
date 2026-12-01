@@ -6,36 +6,57 @@ from numba import njit, prange
 from .eos import attraction, phase_caloric
 from .flash import GAS, NONFINITE_PROPERTY, OK, flash
 from .physicalproperties import pfct, phase_diffusion
-from .results import BatchResult
+from .results import FlashedStates
 
 
 class CpuBackend:
     def __init__(self, *, parallel=False):
-        self._run = _parallel_batch if parallel else _serial_batch
+        self._flash = _parallel_flash if parallel else _serial_flash
+        self._properties = _parallel_properties if parallel else _serial_properties
 
-    def evaluate(self, model, temperature, pressure):
+    def flash(self, model, temperature, pressure):
         t_flat, p_flat = temperature.ravel(), pressure.ravel()
         temperatures, inverse = np.unique(t_flat, return_inverse=True)
         matrices = _temperature_terms(temperatures, model.pure, model.interaction)
-        arrays = self._run(
-            t_flat,
-            p_flat,
-            matrices,
-            inverse,
-            model.feed,
-            model.pure,
-            model.cp,
-            model.csp,
-            model.methane,
-            model.methane_cp,
-            model.correlations,
-            model.diffusion,
+        equilibrium = self._flash(
+            t_flat, p_flat, matrices, inverse, model.feed, model.pure
         )
-        return BatchResult._from_flat_arrays(temperature, pressure, arrays)
 
-    def checksum_inputs(self, model, temperature, pressure):
-        result = self.evaluate(model, temperature, pressure)
-        return result.contributions, result.status
+        properties = None
+
+        def init_properties(*, diagnostics):
+            nonlocal properties
+            if properties is None:
+                properties = self._properties(
+                    t_flat,
+                    p_flat,
+                    matrices,
+                    inverse,
+                    equilibrium,
+                    model.pure,
+                    model.cp,
+                    model.csp,
+                    model.methane,
+                    model.methane_cp,
+                    model.correlations,
+                    model.diffusion,
+                )
+            values, status, kinematic, diffusion, slots, contributions = properties
+            if diagnostics:
+                return (
+                    values,
+                    *equilibrium[:6],
+                    status,
+                    kinematic,
+                    diffusion,
+                    slots,
+                    contributions,
+                )
+            return contributions, status
+
+        return FlashedStates(
+            temperature, pressure, lambda: equilibrium[:5], init_properties
+        )
 
 
 @njit(cache=True)
@@ -53,31 +74,27 @@ def contribution(values, count):
 
 
 @njit(error_model="numpy")
-def evaluate(
-    T, P, feed, matrices, pure, cp, csp, methane, methane_cp, correlations, diffusion
+def evaluate_properties(
+    T,
+    P,
+    matrices,
+    pure,
+    cp,
+    csp,
+    methane,
+    methane_cp,
+    correlations,
+    diffusion,
+    phase_data,
 ):
-    count, beta, x, z, identities, iterations, status = flash(
-        T, P, feed, matrices[0], pure
-    )
+    count, beta, x, z, identities, status = phase_data
     result = np.full(7, np.nan)
     kinematic = np.full(2, np.nan)
     diffusion_sum = np.full(2, np.nan)
     surface_tension_slots = np.full(2, np.nan)
     surface_tension_slots[:count] = 0.0
     if status != OK:
-        return (
-            result,
-            count,
-            beta,
-            x,
-            z,
-            identities,
-            iterations,
-            status,
-            kinematic,
-            diffusion_sum,
-            surface_tension_slots,
-        )
+        return result, status, kinematic, diffusion_sum, surface_tension_slots
 
     values = np.zeros(7)
     uncorrected_volumes = np.zeros(count)
@@ -119,27 +136,31 @@ def evaluate(
     values[4] *= 1000
     if not np.all(np.isfinite(values)):
         status = NONFINITE_PROPERTY
-    return (
-        values,
-        count,
-        beta,
-        x,
-        z,
-        identities,
-        iterations,
-        status,
-        kinematic,
-        diffusion_sum,
-        surface_tension_slots,
-    )
+    return values, status, kinematic, diffusion_sum, surface_tension_slots
 
 
-def _batch(
+def _flash_batch(T, P, matrices, matrix_indices, feed, pure):
+    size = T.size
+    counts = np.empty(size, dtype=np.int8)
+    beta = np.empty((size, 2))
+    x = np.empty((size, 2, feed.size))
+    z = np.empty((size, 2))
+    labels = np.empty((size, 2), dtype=np.int8)
+    iterations = np.empty(size, dtype=np.int32)
+    status = np.empty(size, dtype=np.int8)
+    for i in prange(size):
+        counts[i], beta[i], x[i], z[i], labels[i], iterations[i], status[i] = flash(
+            T[i], P[i], feed, matrices[matrix_indices[i], 0], pure
+        )
+    return counts, beta, x, z, labels, iterations, status
+
+
+def _properties_batch(
     T,
     P,
     matrices,
     matrix_indices,
-    feed,
+    equilibrium,
     pure,
     cp,
     csp,
@@ -149,13 +170,8 @@ def _batch(
     diffusion,
 ):
     size = T.size
+    counts, beta, x, z, labels, _, flash_status = equilibrium
     values = np.empty((size, 7))
-    counts = np.empty(size, dtype=np.int8)
-    beta = np.empty((size, 2))
-    x = np.empty((size, 2, feed.size))
-    z = np.empty((size, 2))
-    labels = np.empty((size, 2), dtype=np.int8)
-    iterations = np.empty(size, dtype=np.int32)
     status = np.empty(size, dtype=np.int8)
     kinematic = np.empty((size, 2))
     diffusion_sum = np.empty((size, 2))
@@ -164,20 +180,13 @@ def _batch(
     for i in prange(size):
         (
             values[i],
-            counts[i],
-            beta[i],
-            x[i],
-            z[i],
-            labels[i],
-            iterations[i],
             status[i],
             kinematic[i],
             diffusion_sum[i],
             slots[i],
-        ) = evaluate(
+        ) = evaluate_properties(
             T[i],
             P[i],
-            feed,
             matrices[matrix_indices[i]],
             pure,
             cp,
@@ -186,28 +195,17 @@ def _batch(
             methane_cp,
             correlations,
             diffusion,
+            (counts[i], beta[i], x[i], z[i], labels[i], flash_status[i]),
         )
         contributions[i] = contribution(values[i], counts[i])
-    return (
-        values,
-        counts,
-        beta,
-        x,
-        z,
-        labels,
-        iterations,
-        status,
-        kinematic,
-        diffusion_sum,
-        slots,
-        contributions,
-    )
+    return values, status, kinematic, diffusion_sum, slots, contributions
 
 
-# The same Python function produces two dispatchers. A shared disk cache would
-# let one specialization load the other's compiled scheduling policy.
-_serial_batch = njit(_batch)
-_parallel_batch = njit(parallel=True)(_batch)
+# A shared disk cache could load a dispatcher with the other scheduling policy.
+_serial_flash = njit(_flash_batch)
+_parallel_flash = njit(parallel=True)(_flash_batch)
+_serial_properties = njit(_properties_batch)
+_parallel_properties = njit(parallel=True)(_properties_batch)
 
 
 @njit

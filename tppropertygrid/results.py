@@ -1,6 +1,7 @@
 """Indexed TP results and the benchmark's ordered checksum."""
 
 from dataclasses import dataclass
+from functools import cached_property
 import operator
 
 import numpy as np
@@ -32,6 +33,46 @@ STATUS = {
     NONFINITE_PROPERTY: "non-finite property or auxiliary calculation",
 }
 _PHASE_LABELS = {GAS: "gas", OIL: "oil"}
+
+
+class FlashedStates:
+    """Hold equilibrium and finish properties on the backend that ran the flash."""
+
+    def __init__(self, temperature, pressure, read_phases, init_properties):
+        self.temperature = temperature
+        self.pressure = pressure
+        self._read_phases = read_phases
+        self._init_properties = init_properties
+
+    @cached_property
+    def phases(self):
+        return self._read_phases()
+
+    @property
+    def phase_count(self):
+        return self.phases[0].reshape(self.temperature.shape)
+
+    def phase_at(self, slot):
+        if self.temperature.ndim:
+            raise ValueError("Use a scalar temperature and pressure for getPhase")
+        count, beta, composition, z, identity = self.phases
+        if not 0 <= slot < count[0]:
+            raise IndexError(f"Phase index {slot} is out of range")
+        return _phase_view(
+            beta[0, slot], composition[0, slot], z[0, slot], identity[0, slot]
+        )
+
+    def init_properties(self, *, checksum_only):
+        arrays = self._init_properties(diagnostics=not checksum_only)
+        if checksum_only:
+            contributions, status = arrays
+            return _checked_checksum(
+                self.temperature,
+                self.pressure,
+                status.reshape(self.temperature.shape),
+                contributions,
+            )
+        return BatchResult._from_flat_arrays(self.temperature, self.pressure, arrays)
 
 
 @dataclass(frozen=True)
@@ -70,14 +111,12 @@ class BatchResult:
         phases = []
         for slot in range(self.phase_count[index]):
             phase_index = (*index, slot)
-            composition = self.composition[phase_index]
-            composition.flags.writeable = False
             phases.append(
-                PhaseState(
-                    label=_PHASE_LABELS[self.phase_identity[phase_index]],
-                    beta=float(self.beta[phase_index]),
-                    composition=composition,
-                    z=float(self.z[phase_index]),
+                _phase_view(
+                    self.beta[phase_index],
+                    self.composition[phase_index],
+                    self.z[phase_index],
+                    self.phase_identity[phase_index],
                 )
             )
         return tuple(phases)
@@ -88,6 +127,11 @@ class BatchResult:
         return _checked_checksum(
             self.temperature, self.pressure, self.status, self.contributions
         )
+
+
+def _phase_view(beta, composition, z, identity):
+    composition.flags.writeable = False
+    return PhaseState(_PHASE_LABELS[identity], float(beta), composition, float(z))
 
 
 def _checked_checksum(temperature, pressure, status, contributions):

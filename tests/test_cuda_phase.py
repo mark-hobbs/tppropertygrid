@@ -38,7 +38,7 @@ def test_cuda_against_java_two_phase_cell():
         pytest.skip("requires an accessible CUDA device or NUMBA_ENABLE_CUDASIM=1")
     from tppropertygrid.cuda_phase import evaluate_phases_cuda
 
-    fixtures = Path(__file__).resolve().parents[1] / "reference" / "fixtures"
+    fixtures = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
     with (
         np.load(fixtures / "5x5.npz") as reference,
         gzip.open(fixtures / "5x5-serial-phases.tsv.gz", "rt") as samples,

@@ -17,7 +17,7 @@ def invoke(run, size, backend):
 def profile_cuda(size):
     import numpy as np
 
-    from reference.benchmark_cuda_phase import gpu_info
+    from benchmarks.benchmark_cuda_phase import gpu_info
     from tppropertygrid import load_model
     from tppropertygrid.cuda_grid import flash_kernel, run_cuda
 

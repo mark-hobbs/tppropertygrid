@@ -5,7 +5,7 @@ import operator
 import numpy as np
 
 from .model import load_model
-from .results import BatchResult, FIELDS, STATUS, _checked_checksum, ordered_sum
+from .results import BatchResult, FIELDS, STATUS, ordered_sum
 from .thermo import SystemPrEos
 from .thermodynamicoperations import ThermodynamicOperations, evaluate_tp_batch
 
@@ -37,12 +37,12 @@ class PropertyGrid:
             1, temperatures - 1
         )
         p = 1.0 + 249.0 * np.arange(pressures, dtype=np.float64) / max(1, pressures - 1)
-        if diagnostics:
-            return self.operations.evaluate_tp_batch(t[:, None], p[None, :])
-
-        temperature, pressure = np.broadcast_arrays(t[:, None], p[None, :])
-        contributions, status = self.operations._checksum_inputs(temperature, pressure)
-        return _checked_checksum(temperature, pressure, status, contributions)
+        fluid = self.operations.system
+        fluid.setTemperature(t[:, None])
+        fluid.setPressure(p[None, :])
+        self.operations.TPflash()
+        fluid.initProperties(checksum_only=not diagnostics)
+        return fluid.getResult() if diagnostics else fluid.getChecksum()
 
 
 def property_grid(pressures=150, temperatures=150, *, diagnostics=False, backend="cpu"):
