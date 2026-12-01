@@ -46,6 +46,17 @@ uv run --no-sync jupyter lab benchmark.ipynb
 
 The notebook includes saved results for the pinned Java JMH benchmark and the serial CPU, parallel CPU, and CUDA Python backends on the same 150 × 150 grid. For a CPU-only run, sync with `uv sync --extra notebook` and remove `"cuda"` from `python_backends` in the configuration cell. Allow several minutes for the Java runs.
 
+## Git hook
+
+Install the Black pre-commit hook once per checkout.
+
+```sh
+uv tool install pre-commit
+pre-commit install --install-hooks
+```
+
+Black formats staged Python files before each commit. If it changes a file, review and stage the formatting changes, then retry the commit.
+
 ## Java reference and differential checks
 
 ```sh
