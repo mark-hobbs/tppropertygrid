@@ -324,29 +324,47 @@ def run_python(
     return results
 
 
-def comparison_markdown(java, python):
-    """Format the warm timings, first calls and checksum differences as one table."""
+def comparison_markdown(java=None, python=()):
+    """Format timings and checksums; use python=results for a Python-only table."""
     python = tuple(python)
-    if any(result.shape != java.shape for result in python):
+    results = python if java is None else (java, *python)
+    if not results:
+        raise ValueError("Provide at least one benchmark result")
+    shape = results[0].shape
+    if any(result.shape != shape for result in results):
         raise ValueError(
-            "Run Java and Python at the same grid resolution before comparing"
+            "Run all benchmarks at the same grid resolution before comparing"
         )
-    temperatures, pressures = java.shape
-    java_median_ms = median(java.samples_ms)
+    temperatures, pressures = shape
+    columns = [
+        "Implementation",
+        "Warm samples (ms)",
+        "Warm median (ms)",
+        "Python first call (ms)",
+    ]
+    if java is not None:
+        java_median_ms = median(java.samples_ms)
+        columns.append("Speedup vs Java")
+    columns.append("Checksum")
+    if java is not None:
+        columns.append("Δ vs Java")
     rows = [
         f"**Grid size {temperatures} × {pressures} (temperature × pressure)**",
         "",
-        "| Implementation | Warm samples (ms) | Warm median (ms) | Python first call (ms) | Speedup vs Java | Checksum | Δ vs Java |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| " + " | ".join(columns) + " |",
+        "| :--- |" + " ---: |" * (len(columns) - 1),
     ]
-    for result in (java, *python):
+    for result in results:
         samples = ", ".join(f"{sample:.1f}" for sample in result.samples_ms)
         warm_ms = median(result.samples_ms)
         first_ms = result.first_call_ms
         first = "—" if first_ms is None else f"{first_ms:.1f}"
-        delta = "—" if result is java else f"{result.checksum - java.checksum:+.11f}"
-        rows.append(
-            f"| {result.label} | {samples} | {warm_ms:.1f} | {first} | "
-            f"{java_median_ms / warm_ms:.2f}× | {result.checksum:.11f} | {delta} |"
-        )
+        cells = [result.label, samples, f"{warm_ms:.1f}", first]
+        if java is not None:
+            cells.append(f"{java_median_ms / warm_ms:.2f}×")
+        cells.append(f"{result.checksum:.2f}")
+        if java is not None:
+            delta = "—" if result is java else f"{result.checksum - java.checksum:+.2f}"
+            cells.append(delta)
+        rows.append("| " + " | ".join(cells) + " |")
     return "\n".join(rows)
