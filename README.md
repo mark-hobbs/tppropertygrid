@@ -58,6 +58,8 @@ uv run --no-sync jupyter lab benchmark.ipynb
 
 For a CPU-only run, sync with `uv sync --extra notebook` and remove `"cuda"` from `python_backends` in the notebook. Allow several minutes for the Java runs.
 
+For a Python-only phase diagram, run the notebook's configuration and plot cells and skip the Java benchmark cell. Set `show_mismatches=False` in the plot cell to hide the phase mismatch circles when comparing Java and Python.
+
 ## Git hook
 
 Install the Black pre-commit hook once per checkout.

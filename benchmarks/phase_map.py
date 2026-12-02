@@ -58,56 +58,83 @@ def draw(path, image):
         plt.close(figure)
 
 
-def plot_phase_comparison(*, pressures=150, temperatures=150, java_benchmark=None):
-    """Plot phase classifications at the requested grid resolution."""
-    from benchmarks.benchmark import JavaBenchmark, _grid_dimensions
+def plot_phase_comparison(
+    *,
+    pressures=150,
+    temperatures=150,
+    java_benchmark=None,
+    include_java=True,
+    show_mismatches=True,
+):
+    """Plot Python phase classifications and optionally compare them with Java.
+
+    Set include_java=False for a Python-only plot. Set show_mismatches=False
+    to hide the comparison markers.
+    """
+    from benchmarks.benchmark import _grid_dimensions
     from tppropertygrid import property_grid
 
     pressures, temperatures = _grid_dimensions(pressures, temperatures)
-    fixture = Path(__file__).with_name("fixtures") / f"{temperatures}x{pressures}.npz"
-    if fixture.is_file():
-        with np.load(fixture) as java:
-            temperature, pressure = java["temperature"], java["pressure"]
-            java_classes = _phase_classes(java["phase_count"], java["phase_identity"])
-        java_title = "Java · recorded serial sweep"
-    else:
-        if java_benchmark is None:
-            java_benchmark = JavaBenchmark()
-        java = java_benchmark.phase_grid(pressures=pressures, temperatures=temperatures)
-        temperature, pressure = java["temperature"], java["pressure"]
-        java_classes = _phase_classes(java["phase_count"], java["phase_identity"])
-        java_title = "Java · fresh serial sweep"
     python = property_grid(pressures, temperatures, diagnostics=True, backend="cpu")
-    if not (
-        np.array_equal(temperature, python.temperature)
-        and np.array_equal(pressure, python.pressure)
-    ):
-        raise ValueError("The Java and Python phase maps must use the same grid")
-
     python_classes = _phase_classes(python.phase_count, python.phase_identity)
     python_classes[python.status != 0] = _UNRESOLVED
-    different = java_classes != python_classes
-    matching = np.count_nonzero(~different & (java_classes != _UNRESOLVED))
-    temperature_c = temperature - 273.15
+    temperature_c, pressure = python.temperature - 273.15, python.pressure
+    panels = [("Python · serial CPU", python_classes)]
+    agreement_title = None
+    mismatch_points = None
+
+    if include_java:
+        fixture = Path(__file__).parent / "fixtures" / f"{temperatures}x{pressures}.npz"
+        if fixture.is_file():
+            with np.load(fixture) as java:
+                java_temperature, java_pressure = java["temperature"], java["pressure"]
+                java_classes = _phase_classes(
+                    java["phase_count"], java["phase_identity"]
+                )
+            java_title = "Java · recorded serial sweep"
+        else:
+            if java_benchmark is None:
+                from benchmarks.benchmark import JavaBenchmark
+
+                java_benchmark = JavaBenchmark()
+            java = java_benchmark.phase_grid(
+                pressures=pressures, temperatures=temperatures
+            )
+            java_temperature, java_pressure = java["temperature"], java["pressure"]
+            java_classes = _phase_classes(java["phase_count"], java["phase_identity"])
+            java_title = "Java · fresh serial sweep"
+        if not (
+            np.array_equal(java_temperature, python.temperature)
+            and np.array_equal(java_pressure, pressure)
+        ):
+            raise ValueError("The Java and Python phase maps must use the same grid")
+
+        panels.insert(0, (java_title, java_classes))
+        mismatches = java_classes != python_classes
+        matching = np.count_nonzero(~mismatches & (java_classes != _UNRESOLVED))
+        agreement_title = (
+            f"Phase classifications agree at {matching:,} of {mismatches.size:,} states"
+        )
+        if show_mismatches and np.any(mismatches):
+            mismatch_points = temperature_c[mismatches], pressure[mismatches]
 
     figure, axes = plt.subplots(
-        1, 2, figsize=(10, 5.1), sharex=True, sharey=True, layout="constrained"
+        1,
+        len(panels),
+        figsize=(10 if include_java else 6, 5.1),
+        sharex=True,
+        sharey=True,
+        squeeze=False,
+        layout="constrained",
     )
-    figure.suptitle(
-        f"Phase classifications agree at {matching:,} of {different.size:,} states"
-    )
+    axes = axes[0]
+    if agreement_title is not None:
+        figure.suptitle(agreement_title)
     axes[0].set_ylabel("Pressure (bar absolute)")
 
     colors = ListedColormap(_PHASE_COLORS)
     norm = BoundaryNorm(np.arange(colors.N + 1) - 0.5, colors.N)
-    for ax, (title, classes) in zip(
-        axes,
-        (
-            (java_title, java_classes),
-            ("Python · serial CPU", python_classes),
-        ),
-        strict=True,
-    ):
+    for ax, (title, classes) in zip(axes, panels, strict=True):
         if min(classes.shape) == 1:
             ax.scatter(
                 temperature_c.ravel(),
@@ -131,15 +158,15 @@ def plot_phase_comparison(*, pressures=150, temperatures=150, java_benchmark=Non
             ax.set_xlim(temperature_c.min(), temperature_c.max())
         if pressures > 1:
             ax.set_ylim(pressure.min(), pressure.max())
-        ax.scatter(
-            temperature_c[different],
-            pressure[different],
-            s=54,
-            facecolors="none",
-            edgecolors="#19262d",
-            zorder=3,
-            path_effects=[patheffects.withStroke(linewidth=3, foreground="white")],
-        )
+        if mismatch_points is not None:
+            ax.scatter(
+                *mismatch_points,
+                s=54,
+                facecolors="none",
+                edgecolors="#19262d",
+                zorder=3,
+                path_effects=[patheffects.withStroke(linewidth=3, foreground="white")],
+            )
         ax.set(
             title=title,
             xlabel="Temperature (°C)",
@@ -149,9 +176,9 @@ def plot_phase_comparison(*, pressures=150, temperatures=150, java_benchmark=Non
         Patch(facecolor=color, label=name)
         for color, name in zip(_PHASE_COLORS[:3], _PHASE_NAMES[:3], strict=True)
     ]
-    if np.any((java_classes == _UNRESOLVED) | (python_classes == _UNRESOLVED)):
+    if any(np.any(classes == _UNRESOLVED) for _, classes in panels):
         legend.append(Patch(facecolor=_PHASE_COLORS[-1], label=_PHASE_NAMES[-1]))
-    if np.any(different):
+    if mismatch_points is not None:
         legend.append(
             Line2D(
                 [],
@@ -160,7 +187,7 @@ def plot_phase_comparison(*, pressures=150, temperatures=150, java_benchmark=Non
                 linestyle="none",
                 markerfacecolor="none",
                 markeredgecolor="#19262d",
-                label="Different classification",
+                label="Phase mismatch",
             )
         )
     figure.legend(
