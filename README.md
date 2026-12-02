@@ -58,7 +58,7 @@ uv run --no-sync jupyter lab benchmark.ipynb
 
 For a CPU-only run, sync with `uv sync --extra notebook` and remove `"cuda"` from `python_backends` in the notebook. Allow several minutes for the Java runs.
 
-For a Python-only phase diagram, run the notebook's configuration and plot cells and skip the Java benchmark cell. Set `show_mismatches=False` in the plot cell to hide the phase mismatch circles when comparing Java and Python.
+For a Python-only phase diagram, set `run_java = False` in the notebook's configuration cell, then run the configuration and plot cells. Set `show_mismatches=False` in the plot cell to hide the phase mismatch circles when comparing Java and Python.
 
 ## Git hook
 
@@ -86,13 +86,6 @@ Regeneration requires Java 17, Maven, and the Python test dependencies. The scri
 The exported 22,500 contributions sum in Java order to **93702.16445978255**, exactly the uninstrumented Java checksum. The 5 × 5 Java sweep agrees across the tested initialization modes. The cold-start export clones an unflashed fluid for each cell. On the smoke grid, its raw export is identical to constructing the fixture anew for each cell. On the full grid, the phase count agrees everywhere. All three alternative traversal modes breach at least one numerical tolerance at index **[41, 101]**, 299.9285 K and 169.7852 bar. The gas fraction is about 5.18 × 10⁻⁷ in the serial sweep, 0.559 after a cold start, 0.441 after a row reset, and 3.60 × 10⁻⁸ in the reversed pressure sweep. Replaying the serial prefix reproduced the original result. Strict Java parity requires preserving the affected predecessor sequence or agreeing on a canonical near-critical endpoint. [History comparison](benchmarks/results/150x150-history.json) · [Exact predecessor replay](benchmarks/results/java-run.json)
 
 The forked Java benchmark averaged **40.58 s/grid** over three local measurements on one physical AMD EPYC 7R32 core. JFR attributed 4,460 of 4,841 execution samples to flash or stability. This is a local CPU baseline. [JMH data](benchmarks/results/jmh-local.json) · [JFR summary](benchmarks/results/java-sampling.json)
-
-## Remote GPU cluster
-
-For Slurm/Pyxis clusters, use `bash cluster/run.sh prepare`, then `smoke` and
-`bench`. The runner saves CUDA startup and warm timings, CPU baselines, hardware
-metadata and validation reports. See [cluster setup](cluster/README.md) for
-allocation overrides and an optional prebuilt dependency image.
 
 ## Full CUDA grid
 
