@@ -19,3 +19,8 @@ include = ["tppropertygrid*"]
 
 [tool.setuptools.package-data]
 tppropertygrid = ["data/*.json"]
+
+[dependency-groups]
+dev = [
+    "jupyterlab>=4.6.6",
+]
