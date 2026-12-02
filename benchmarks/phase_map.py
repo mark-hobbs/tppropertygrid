@@ -79,7 +79,7 @@ def plot_phase_comparison(
     python_classes = _phase_classes(python.phase_count, python.phase_identity)
     python_classes[python.status != 0] = _UNRESOLVED
     temperature_c, pressure = python.temperature - 273.15, python.pressure
-    panels = [("Python · serial CPU", python_classes)]
+    panels = [("Python", python_classes)]
     agreement_title = None
     mismatch_points = None
 
@@ -91,7 +91,6 @@ def plot_phase_comparison(
                 java_classes = _phase_classes(
                     java["phase_count"], java["phase_identity"]
                 )
-            java_title = "Java · recorded serial sweep"
         else:
             if java_benchmark is None:
                 from benchmarks.benchmark import JavaBenchmark
@@ -102,14 +101,13 @@ def plot_phase_comparison(
             )
             java_temperature, java_pressure = java["temperature"], java["pressure"]
             java_classes = _phase_classes(java["phase_count"], java["phase_identity"])
-            java_title = "Java · fresh serial sweep"
         if not (
             np.array_equal(java_temperature, python.temperature)
             and np.array_equal(java_pressure, pressure)
         ):
             raise ValueError("The Java and Python phase maps must use the same grid")
 
-        panels.insert(0, (java_title, java_classes))
+        panels.insert(0, ("Java", java_classes))
         mismatches = java_classes != python_classes
         matching = np.count_nonzero(~mismatches & (java_classes != _UNRESOLVED))
         agreement_title = (
