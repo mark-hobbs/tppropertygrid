@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -16,8 +17,8 @@ FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
 
 
 @pytest.fixture(scope="module")
-def cuda():
-    module = pytest.importorskip("numba.cuda")
+def cuda() -> ModuleType:
+    module: ModuleType = pytest.importorskip("numba.cuda")
     if not module.is_available():
         pytest.skip("requires a CUDA device or the CUDA simulator")
     return module
@@ -26,7 +27,7 @@ def cuda():
 @pytest.mark.parametrize(
     "shape", [(1, 1), (1, 5), (5, 1), (3, 7), (5, 0), (0, 5), (5, 5)]
 )
-def test_cuda_grid_against_java(cuda, shape):
+def test_cuda_grid_against_java(cuda: ModuleType, shape: tuple[int, int]) -> None:
     t, p = shape
     grid = property_grid(p, t, backend="cuda", diagnostics=True)
     assert grid.properties.shape == (t, p, 7)
@@ -34,11 +35,12 @@ def test_cuda_grid_against_java(cuda, shape):
     with np.load(FIXTURES / f"{t}x{p}.npz") as reference:
         report, _, _ = compare(reference, vars(grid) | {"checksum": grid.checksum})
     assert report["failed_cells"] == 0
-    assert abs(report["checksum_delta"]) <= report["checksum_budget"]
+    delta = report["checksum_delta"]
+    assert delta is not None and abs(delta) <= report["checksum_budget"]
     assert property_grid(p, t, backend="cuda") == grid.checksum
 
 
-def test_cuda_off_grid_and_auxiliary_outputs(cuda):
+def test_cuda_off_grid_and_auxiliary_outputs(cuda: ModuleType) -> None:
     model = load_model()
     with np.load(FIXTURES / "off-grid.npz") as reference:
         t, p = reference["temperature"], reference["pressure"]
@@ -61,7 +63,7 @@ def test_cuda_off_grid_and_auxiliary_outputs(cuda):
     assert np.max(np.abs(residual)) < 1e-8
 
 
-def test_cuda_fluid_lifecycle(cuda):
+def test_cuda_fluid_lifecycle(cuda: ModuleType) -> None:
     fluid = SystemPrEos(load_model(), temperature=273.15 - 20.0, pressure=1.0)
     operations = ThermodynamicOperations(fluid, backend="cuda")
     operations.tp_flash()
@@ -75,7 +77,7 @@ def test_cuda_fluid_lifecycle(cuda):
     assert fluid.get_sound_speed() > 0
 
 
-def test_cuda_near_critical_recovery_and_launch_geometry(cuda):
+def test_cuda_near_critical_recovery_and_launch_geometry(cuda: ModuleType) -> None:
     if cuda.config.ENABLE_CUDASIM:
         pytest.skip("the long near-critical stability recovery is tested on hardware")
     from tppropertygrid.cuda_grid import run_cuda

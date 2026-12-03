@@ -1,5 +1,6 @@
 import hashlib
 from io import BytesIO
+from pathlib import Path
 from urllib.error import URLError
 
 import pytest
@@ -8,20 +9,22 @@ from benchmarks import benchmark
 
 
 @pytest.fixture
-def processor_cache(tmp_path, monkeypatch):
+def processor_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("MAVEN_REPOSITORY", str(tmp_path / "maven"))
     monkeypatch.setattr(benchmark, "REFERENCE_OUTPUT", tmp_path / "reference")
     return tmp_path / "reference" / "jmh" / "jmh-generator-annprocess-1.37.jar"
 
 
-def test_processor_download_and_offline_reuse(processor_cache, monkeypatch):
+def test_processor_download_and_offline_reuse(
+    processor_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     data = b"test processor"
     monkeypatch.setattr(
         benchmark, "JMH_PROCESSOR_SHA256", hashlib.sha256(data).hexdigest()
     )
     requests = []
 
-    def download(url, *, timeout):
+    def download(url: str, *, timeout: int) -> BytesIO:
         requests.append(url)
         assert timeout == 30
         return BytesIO(data)
@@ -34,7 +37,9 @@ def test_processor_download_and_offline_reuse(processor_cache, monkeypatch):
     assert requests[0].endswith("/1.37/jmh-generator-annprocess-1.37.jar")
 
 
-def test_processor_reuses_maven_repository(processor_cache, tmp_path, monkeypatch):
+def test_processor_reuses_maven_repository(
+    processor_cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     processor = (
         tmp_path
         / "maven/org/openjdk/jmh/jmh-generator-annprocess/1.37/jmh-generator-annprocess-1.37.jar"
@@ -49,8 +54,10 @@ def test_processor_reuses_maven_repository(processor_cache, tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("failure", ["network", "checksum"])
-def test_processor_failed_download_is_not_cached(processor_cache, monkeypatch, failure):
-    def download(*args, **kwargs):
+def test_processor_failed_download_is_not_cached(
+    processor_cache: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    def download(*args: object, **kwargs: object) -> BytesIO:
         if failure == "network":
             raise URLError("offline")
         return BytesIO(b"invalid download")

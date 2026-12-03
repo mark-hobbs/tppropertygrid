@@ -2,20 +2,28 @@
 
 import argparse
 from pathlib import Path
+from typing import TYPE_CHECKING, SupportsIndex
 
 from matplotlib import patheffects
 import matplotlib.pyplot as plt
+from matplotlib.artist import Artist
+from matplotlib.figure import Figure
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 import numpy as np
+
+from tppropertygrid._typing import Int8Array
+
+if TYPE_CHECKING:
+    from benchmarks.benchmark import JavaBenchmark
 
 _PHASE_NAMES = ("Gas", "Oil", "Gas and oil", "Unresolved")
 _PHASE_COLORS = ("#68b2dc", "#be6d4d", "#264c60", "#d9d9d9")
 _UNRESOLVED = 3
 
 
-def _phase_classes(phase_count, phase_identity):
+def _phase_classes(phase_count: Int8Array, phase_identity: Int8Array) -> Int8Array:
     return np.select(
         [phase_count == 1, phase_count == 2],
         [phase_identity[..., 0], 2],
@@ -23,7 +31,7 @@ def _phase_classes(phase_count, phase_identity):
     )
 
 
-def draw(path, image):
+def draw(path: Path, image: Path) -> None:
     with np.load(path) as reference:
         t, p = reference["temperature"], reference["pressure"]
         classes = _phase_classes(reference["phase_count"], reference["phase_identity"])
@@ -60,12 +68,12 @@ def draw(path, image):
 
 def plot_phase_comparison(
     *,
-    pressures=150,
-    temperatures=150,
-    java_benchmark=None,
-    include_java=True,
-    show_mismatches=True,
-):
+    pressures: SupportsIndex = 150,
+    temperatures: SupportsIndex = 150,
+    java_benchmark: "JavaBenchmark | None" = None,
+    include_java: bool = True,
+    show_mismatches: bool = True,
+) -> Figure:
     """Plot Python phase classifications and optionally compare them with Java.
 
     Set include_java=False for a Python-only plot. Set show_mismatches=False
@@ -86,10 +94,13 @@ def plot_phase_comparison(
     if include_java:
         fixture = Path(__file__).parent / "fixtures" / f"{temperatures}x{pressures}.npz"
         if fixture.is_file():
-            with np.load(fixture) as java:
-                java_temperature, java_pressure = java["temperature"], java["pressure"]
+            with np.load(fixture) as archive:
+                java_temperature, java_pressure = (
+                    archive["temperature"],
+                    archive["pressure"],
+                )
                 java_classes = _phase_classes(
-                    java["phase_count"], java["phase_identity"]
+                    archive["phase_count"], archive["phase_identity"]
                 )
         else:
             if java_benchmark is None:
@@ -170,7 +181,7 @@ def plot_phase_comparison(
             xlabel="Temperature (°C)",
         )
 
-    legend = [
+    legend: list[Artist] = [
         Patch(facecolor=color, label=name)
         for color, name in zip(_PHASE_COLORS[:3], _PHASE_NAMES[:3], strict=True)
     ]

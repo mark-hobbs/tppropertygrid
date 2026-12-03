@@ -3,19 +3,58 @@
 import argparse
 import json
 from pathlib import Path
+from typing import Literal, TypedDict, cast
 
 import numpy as np
-from numba import njit
 
-from benchmarks.check import BALANCE_TOLERANCE, compare, load_fixture, ordered_sum, plot
-from tppropertygrid import evaluate_tp_batch, load_model
+from benchmarks.check import (
+    BALANCE_TOLERANCE,
+    ComparisonReport,
+    GridData,
+    compare,
+    load_fixture,
+    ordered_sum,
+    plot,
+)
+from tppropertygrid import Model, evaluate_tp_batch, load_model
+from tppropertygrid._numba import njit
+from tppropertygrid._typing import FloatArray
 from tppropertygrid.eos import attraction, phase
+
+
+class SolverFailure(TypedDict):
+    index: list[int]
+    status: int
+
+
+class CpuComparison(ComparisonReport, total=False):
+    cuda_solver_failures: int
+    auxiliary_mismatches: dict[str, int]
+    passed: bool
+
+
+class ValidationReport(ComparisonReport, total=False):
+    solver_failures: list[SolverFailure]
+    computed_partial_checksum: float
+    max_feed_balance_residual: float
+    max_beta_sum_residual: float
+    max_composition_sum_residual: float
+    max_port_log_fugacity_residual: float
+    max_java_log_fugacity_residual: float
+    phase_count_diagnostics: list[dict[str, list[int] | float | str]]
+    passed: bool | np.bool_
+    compiled_cpu: CpuComparison
 
 
 @njit
 def _maximum_fugacity_residual(
-    temperatures, pressures, compositions, roots, pure, interaction
-):
+    temperatures: FloatArray,
+    pressures: FloatArray,
+    compositions: FloatArray,
+    roots: FloatArray,
+    pure: FloatArray,
+    interaction: FloatArray,
+) -> float:
     maximum = 0.0
     for i in range(len(temperatures)):
         t, p = temperatures[i], pressures[i]
@@ -32,7 +71,9 @@ def _maximum_fugacity_residual(
     return maximum
 
 
-def _gibbs_reduction(T, P, composition, beta, model):
+def _gibbs_reduction(
+    T: float, P: float, composition: FloatArray, beta: FloatArray, model: Model
+) -> float:
     # Normalize by RT and compare at the same conserved feed and T/P.
     matrix = attraction(T, model.pure, model.interaction)[0]
     _, feed_phi, *_ = phase(T, P, model.feed, matrix, model.pure, 0)
@@ -44,15 +85,18 @@ def _gibbs_reduction(T, P, composition, beta, model):
     return float(mixture - split)
 
 
-def validate(path, backend, figure=None, *, compare_cpu=False):
+def validate(
+    path: Path, backend: str, figure: Path | None = None, *, compare_cpu: bool = False
+) -> ValidationReport:
     model = load_model()
     reference = load_fixture(path)
     result = evaluate_tp_batch(
         model, reference["temperature"], reference["pressure"], backend=backend
     )
     checksum = result.checksum if not np.any(result.status) else None
-    data = vars(result) | {"checksum": checksum}
-    report, errors, topology = compare(reference, data)
+    data = cast(GridData, vars(result) | {"checksum": checksum})
+    comparison, errors, topology = compare(reference, data)
+    report = cast(ValidationReport, comparison)
     report["solver_failures"] = [
         {"index": index, "status": int(result.status[tuple(index)])}
         for index in np.argwhere(result.status).tolist()
@@ -72,9 +116,16 @@ def validate(path, backend, figure=None, *, compare_cpu=False):
     report["max_composition_sum_residual"] = float(
         np.abs(x.sum(axis=-1)[active] - 1).max(initial=0)
     )
-    for name, source in (("port", data), ("java", reference)):
+    sources: tuple[
+        tuple[Literal["max_port_log_fugacity_residual"], GridData],
+        tuple[Literal["max_java_log_fugacity_residual"], GridData],
+    ] = (
+        ("max_port_log_fugacity_residual", data),
+        ("max_java_log_fugacity_residual", reference),
+    )
+    for key, source in sources:
         split = source["phase_count"] == 2
-        report[f"max_{name}_log_fugacity_residual"] = _maximum_fugacity_residual(
+        report[key] = _maximum_fugacity_residual(
             source["temperature"][split],
             source["pressure"][split],
             source["composition"][split],
@@ -85,7 +136,7 @@ def validate(path, backend, figure=None, *, compare_cpu=False):
     report["phase_count_diagnostics"] = []
     for index in np.argwhere(reference["phase_count"] != result.phase_count):
         i = tuple(index)
-        entry = {
+        entry: dict[str, list[int] | float | str] = {
             "index": index.tolist(),
             "T_K": float(result.temperature[i]),
             "P_bar": float(result.pressure[i]),
@@ -103,6 +154,7 @@ def validate(path, backend, figure=None, *, compare_cpu=False):
                     model,
                 )
         report["phase_count_diagnostics"].append(entry)
+    checksum_delta = report["checksum_delta"]
     report["passed"] = (
         not report["solver_failures"]
         and report["failed_cells"] == 0
@@ -111,14 +163,16 @@ def validate(path, backend, figure=None, *, compare_cpu=False):
         and report["max_composition_sum_residual"] <= BALANCE_TOLERANCE
         and report["max_port_log_fugacity_residual"] <= 1e-8
         and np.all(x >= 0)
-        and abs(report["checksum_delta"]) <= report["checksum_budget"]
+        and checksum_delta is not None
+        and abs(checksum_delta) <= report["checksum_budget"]
     )
     if compare_cpu:
         cpu = evaluate_tp_batch(
             model, reference["temperature"], reference["pressure"], backend="parallel"
         )
         cpu_data = vars(cpu) | {"checksum": cpu.checksum}
-        cpu_report, _, _ = compare(cpu_data, data)
+        cpu_comparison, _, _ = compare(cpu_data, data)
+        cpu_report = cast(CpuComparison, cpu_comparison)
         cpu_report["cuda_solver_failures"] = len(report["solver_failures"])
         auxiliary_mismatches = {}
         for name in (
@@ -133,11 +187,13 @@ def validate(path, backend, figure=None, *, compare_cpu=False):
             )
             auxiliary_mismatches[name] = int(np.count_nonzero(~matches))
         cpu_report["auxiliary_mismatches"] = auxiliary_mismatches
+        cpu_delta = cpu_report["checksum_delta"]
         cpu_report["passed"] = (
             not report["solver_failures"]
             and cpu_report["failed_cells"] == 0
             and not any(auxiliary_mismatches.values())
-            and abs(cpu_report["checksum_delta"]) <= cpu_report["checksum_budget"]
+            and cpu_delta is not None
+            and abs(cpu_delta) <= cpu_report["checksum_budget"]
         )
         report["compiled_cpu"] = cpu_report
     if figure is not None:

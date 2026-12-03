@@ -3,8 +3,9 @@
 import math
 
 import numpy as np
-from numba import njit
 
+from ._numba import njit
+from ._typing import FloatArray
 from .eos import cubic_z
 from .model import (
     A,
@@ -26,7 +27,7 @@ from .model import (
 
 
 @njit(cache=True)
-def methane_volume(T, P, methane):
+def methane_volume(T: float, P: float, methane: FloatArray) -> float:
     rt = R * T
     a = methane[A] * (1 + methane[ALPHA_M] * (1 - math.sqrt(T / methane[TC]))) ** 2
     z = cubic_z(a * P / (rt * rt), methane[B] * P / rt, 1.0, 0.0, 0)
@@ -34,7 +35,7 @@ def methane_volume(T, P, methane):
 
 
 @njit(cache=True)
-def dilute(T, coefficients):
+def dilute(T: float, coefficients: FloatArray) -> float:
     result = 0.0
     for i in range(9):
         result += coefficients[i] * T ** ((i - 3) / 3.0)
@@ -42,7 +43,9 @@ def dilute(T, coefficients):
 
 
 @njit(cache=True)
-def dense(T, density, red_density, coefficients):
+def dense(
+    T: float, density: float, red_density: float, coefficients: FloatArray
+) -> float:
     j = coefficients
     exponent = density**0.1 * (j[1] + j[2] / T**1.5)
     exponent += red_density * math.sqrt(density) * (j[4] + j[5] / T + j[6] / T**2)
@@ -50,7 +53,13 @@ def dense(T, density, red_density, coefficients):
 
 
 @njit(cache=True)
-def reference_transport(T, P, methane, coefficients, conductivity):
+def reference_transport(
+    T: float,
+    P: float,
+    methane: FloatArray,
+    coefficients: FloatArray,
+    conductivity: bool,
+) -> tuple[float, float]:
     v = methane_volume(T, P, methane)
     rho = 100 * methane[MASS] / v  # g/cm³; the reference uses uncorrected SRK volume
     red_density = 100 / v / 10.15 - 1
@@ -68,7 +77,7 @@ def reference_transport(T, P, methane, coefficients, conductivity):
 
 
 @njit(cache=True)
-def low_pressure_viscosity(T, coefficients):
+def low_pressure_viscosity(T: float, coefficients: FloatArray) -> float:
     rho = 101325 / R / T / 1000
     switch = (math.tanh(T - 90.69) + 1) / 2
     return 1e-7 * (
@@ -78,7 +87,9 @@ def low_pressure_viscosity(T, coefficients):
 
 
 @njit(cache=True)
-def conductivity_alpha(red_density, x, pure, methane_mass):
+def conductivity_alpha(
+    red_density: float, x: FloatArray, pure: FloatArray, methane_mass: float
+) -> tuple[float, float]:
     factor = 6.004e-4 * red_density**2.043
     ref = 1 + factor * (1000 * methane_mass) ** 1.086
     mixture = 0.0
@@ -88,7 +99,17 @@ def conductivity_alpha(red_density, x, pure, methane_mass):
 
 
 @njit(cache=True)
-def pfct(T, P, x, pure, cp0, csp, methane, methane_cp, correlations):
+def pfct(
+    T: float,
+    P: float,
+    x: FloatArray,
+    pure: FloatArray,
+    cp0: float,
+    csp: FloatArray,
+    methane: FloatArray,
+    methane_cp: FloatArray,
+    correlations: FloatArray,
+) -> tuple[float, float, float, float, float, float, float, float]:
     """Viscosity in Pa s, conductivity in W/(m K) and methane diagnostics."""
     volume, weighted_temperature, m1, m2 = 0.0, 0.0, 0.0, 0.0
     for i in range(len(x)):
@@ -171,7 +192,7 @@ def pfct(T, P, x, pure, cp0, csp, methane, methane_cp, correlations):
 
 
 @njit(cache=True)
-def pure_viscosity(T, P, component):
+def pure_viscosity(T: float, P: float, component: FloatArray) -> float:
     tr = T / component[TC]
     if tr > 1:
         return 0.5
@@ -200,16 +221,19 @@ def pure_viscosity(T, P, component):
         - 59.8127 * tr**6
         + 15.6719 * tr**7
     )
-    pressure_correction = (1 + dd * (pr / 2.118) ** aa) / (
+    pressure_correction: float = (1 + dd * (pr / 2.118) ** aa) / (
         1 + cc * component[OMEGA] * pr
     )
-    return value * (pressure_correction + 1) / 2
+    viscosity: float = value * (pressure_correction + 1) / 2
+    return viscosity
 
 
 @njit(cache=True)
-def gas_binary_diffusion(T, P, numerator, energy, diameter_mass_factor):
+def gas_binary_diffusion(
+    T: float, P: float, numerator: float, energy: float, diameter_mass_factor: float
+) -> float:
     reduced_t = T / energy
-    omega = (
+    omega: float = (
         1.06036 / reduced_t**0.15610
         + 0.19300 * math.exp(-0.47635 * reduced_t)
         + 1.03587 * math.exp(-1.52996 * reduced_t)
@@ -219,7 +243,9 @@ def gas_binary_diffusion(T, P, numerator, energy, diameter_mass_factor):
 
 
 @njit(cache=True)
-def liquid_diffusion_inputs(T, component, pure_visc, viscosity):
+def liquid_diffusion_inputs(
+    T: float, component: FloatArray, pure_visc: float, viscosity: float
+) -> tuple[float, float]:
     mass, density, critical = component[MASS] * 1000, component[RHO_L], component[VC]
     molar_volume = mass / density if density > 0.01 else critical
     if molar_volume <= 0:
@@ -230,12 +256,20 @@ def liquid_diffusion_inputs(T, component, pure_visc, viscosity):
 
 
 @njit(cache=True)
-def liquid_binary_diffusion(weight, forward, reverse):
+def liquid_binary_diffusion(weight: float, forward: float, reverse: float) -> float:
     return math.exp(weight * math.log(forward) + (1 - weight) * math.log(reverse))
 
 
 @njit(cache=True)
-def phase_diffusion(T, P, x, gas, pure, diffusion_parameters, viscosity):
+def phase_diffusion(
+    T: float,
+    P: float,
+    x: FloatArray,
+    gas: bool,
+    pure: FloatArray,
+    diffusion_parameters: FloatArray,
+    viscosity: float,
+) -> tuple[FloatArray, FloatArray]:
     """Maxwell–Stefan diffusion matrix in m²/s and pure viscosities in cP."""
     n = len(x)
     pure_visc = np.empty(n)

@@ -3,11 +3,13 @@
 import math
 
 import numpy as np
-from numba import njit
+
+from ._numba import njit
+from ._typing import FloatArray
 
 
 @njit(cache=True)
-def solve_pivoted(matrix, rhs):
+def solve_pivoted(matrix: FloatArray, rhs: FloatArray) -> bool:
     """Solve a linear system in place with partial pivoting."""
     n = len(rhs)
     for i in range(n):

@@ -1,10 +1,12 @@
 """Peng–Robinson mixture and Soave–Redlich–Kwong reference cubic EOS."""
 
+from collections.abc import Callable
 import math
 
 import numpy as np
-from numba import njit
 
+from ._numba import njit
+from ._typing import FloatArray
 from .model import (
     A,
     ALPHA_M,
@@ -22,8 +24,28 @@ SQRT2 = math.sqrt(2.0)
 PR_D1, PR_D2 = 1.0 + SQRT2, 1.0 - SQRT2
 
 
+CubicExtrema = Callable[[float, float, float, float], tuple[float, float]]
+CaloricProperties = tuple[
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+]
+
+
 @njit(cache=True)
-def attraction(T, pure, interaction):
+def attraction(T: float, pure: FloatArray, interaction: FloatArray) -> FloatArray:
     """Classic mixing matrices aij and its first two T derivatives."""
     n = len(pure)
     terms = np.empty((3, n))
@@ -51,7 +73,9 @@ def attraction(T, pure, interaction):
 
 
 @njit(cache=True)
-def cubic_extrema(c2, c1, c0, minimum):
+def cubic_extrema(
+    c2: float, c1: float, c0: float, minimum: float
+) -> tuple[float, float]:
     """Smallest and largest admissible real roots of a monic cubic."""
     shift = c2 / 3
     p = c1 / 3 - shift * shift
@@ -72,8 +96,10 @@ def cubic_extrema(c2, c1, c0, minimum):
     return (low, high) if high > minimum else (np.nan, np.nan)
 
 
-def cubic_solver(extrema):
-    def solve(Ared, Bred, d1, d2, preference):
+def cubic_solver(
+    extrema: CubicExtrema,
+) -> Callable[[float, float, float, float, int], float]:
+    def solve(Ared: float, Bred: float, d1: float, d2: float, preference: int) -> float:
         """Branch -1 for liquid, +1 for vapor, 0 for the lowest Gibbs root."""
         product = d1 * d2
         delta = d1 + d2
@@ -107,7 +133,15 @@ cubic_z = njit(cache=True)(cubic_solver(cubic_extrema))
 
 
 @njit(cache=True)
-def phase_into(T, P, x, aij, pure, preference, cross):
+def phase_into(
+    T: float,
+    P: float,
+    x: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    preference: int,
+    cross: FloatArray,
+) -> tuple[float, float, float]:
     """Write ln(phi) to caller-owned storage. Return the selected Z, a and b."""
     n = len(x)
     a, b = 0.0, 0.0
@@ -134,7 +168,14 @@ def phase_into(T, P, x, aij, pure, preference, cross):
 
 
 @njit(cache=True)
-def phase(T, P, x, aij, pure, preference=0):
+def phase(
+    T: float,
+    P: float,
+    x: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    preference: int = 0,
+) -> tuple[float, FloatArray, float, float]:
     """Return Z, ln(phi), a and b for a prescribed phase."""
     logphi = np.empty(len(x))
     z, a, b = phase_into(T, P, x, aij, pure, preference, logphi)
@@ -142,7 +183,15 @@ def phase(T, P, x, aij, pure, preference=0):
 
 
 @njit(cache=True)
-def phase_caloric(T, P, x, matrices, pure, cp, z):
+def phase_caloric(
+    T: float,
+    P: float,
+    x: FloatArray,
+    matrices: FloatArray,
+    pure: FloatArray,
+    cp: FloatArray,
+    z: float,
+) -> CaloricProperties:
     """EOS derivatives, molar h/s/Cp/Cv and corrected phase density."""
     n = len(x)
     a, at, att, b, mass, correction = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0

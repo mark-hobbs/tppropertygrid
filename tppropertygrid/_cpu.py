@@ -1,18 +1,28 @@
 """Compiled serial and parallel CPU execution for TP batches."""
 
+from typing import Unpack
+
 import numpy as np
-from numba import njit, prange
+from numba import prange
 from numpy.typing import NDArray
 
+from ._numba import njit
+from ._typing import FloatArray, IndexArray, Int8Array, Int32Array
 from .eos import attraction, phase_caloric
 from .flash import GAS, NONFINITE_PROPERTY, OK, flash
 from .model import Model
 from .physicalproperties import pfct, phase_diffusion
-from .results import FlashedStates
+from .results import FlashedStates, PhaseArrays, PropertyArrays
+
+EquilibriumArrays = tuple[Unpack[PhaseArrays], Int32Array, Int8Array]
+PhaseData = tuple[int, FloatArray, FloatArray, FloatArray, Int8Array, int]
+PropertyBatch = tuple[
+    FloatArray, Int8Array, FloatArray, FloatArray, FloatArray, FloatArray
+]
 
 
 class CpuBackend:
-    def __init__(self, *, parallel=False):
+    def __init__(self, *, parallel: bool = False) -> None:
         self._flash = _parallel_flash if parallel else _serial_flash
         self._properties = _parallel_properties if parallel else _serial_properties
 
@@ -29,9 +39,9 @@ class CpuBackend:
             t_flat, p_flat, matrices, inverse, model.feed, model.pure
         )
 
-        properties = None
+        properties: PropertyBatch | None = None
 
-        def init_properties(*, diagnostics):
+        def init_properties(*, diagnostics: bool) -> PropertyArrays:
             nonlocal properties
             if properties is None:
                 properties = self._properties(
@@ -67,8 +77,8 @@ class CpuBackend:
 
 
 @njit(cache=True)
-def contribution(values, count):
-    return (
+def contribution(values: FloatArray, count: int) -> float:
+    total: float = (
         0.001 * values[0]
         + 0.001 * values[1]
         + values[2]
@@ -78,22 +88,23 @@ def contribution(values, count):
         + 0.001 * values[6]
         + count
     )
+    return total
 
 
 @njit(error_model="numpy")
 def evaluate_properties(
-    T,
-    P,
-    matrices,
-    pure,
-    cp,
-    csp,
-    methane,
-    methane_cp,
-    correlations,
-    diffusion,
-    phase_data,
-):
+    T: float,
+    P: float,
+    matrices: FloatArray,
+    pure: FloatArray,
+    cp: FloatArray,
+    csp: FloatArray,
+    methane: FloatArray,
+    methane_cp: FloatArray,
+    correlations: FloatArray,
+    diffusion: FloatArray,
+    phase_data: PhaseData,
+) -> tuple[FloatArray, int, FloatArray, FloatArray, FloatArray]:
     count, beta, x, z, identities, status = phase_data
     result = np.full(7, np.nan)
     kinematic = np.full(2, np.nan)
@@ -146,7 +157,14 @@ def evaluate_properties(
     return values, status, kinematic, diffusion_sum, surface_tension_slots
 
 
-def _flash_batch(T, P, matrices, matrix_indices, feed, pure):
+def _flash_batch(
+    T: FloatArray,
+    P: FloatArray,
+    matrices: FloatArray,
+    matrix_indices: IndexArray,
+    feed: FloatArray,
+    pure: FloatArray,
+) -> EquilibriumArrays:
     size = T.size
     counts = np.empty(size, dtype=np.int8)
     beta = np.empty((size, 2))
@@ -163,19 +181,19 @@ def _flash_batch(T, P, matrices, matrix_indices, feed, pure):
 
 
 def _properties_batch(
-    T,
-    P,
-    matrices,
-    matrix_indices,
-    equilibrium,
-    pure,
-    cp,
-    csp,
-    methane,
-    methane_cp,
-    correlations,
-    diffusion,
-):
+    T: FloatArray,
+    P: FloatArray,
+    matrices: FloatArray,
+    matrix_indices: IndexArray,
+    equilibrium: EquilibriumArrays,
+    pure: FloatArray,
+    cp: FloatArray,
+    csp: FloatArray,
+    methane: FloatArray,
+    methane_cp: FloatArray,
+    correlations: FloatArray,
+    diffusion: FloatArray,
+) -> PropertyBatch:
     size = T.size
     counts, beta, x, z, labels, _, flash_status = equilibrium
     values = np.empty((size, 7))
@@ -216,7 +234,9 @@ _parallel_properties = njit(parallel=True)(_properties_batch)
 
 
 @njit
-def _temperature_terms(temperatures, pure, interaction):
+def _temperature_terms(
+    temperatures: FloatArray, pure: FloatArray, interaction: FloatArray
+) -> FloatArray:
     n = pure.shape[0]
     matrices = np.empty((len(temperatures), 3, n, n))
     for i in range(len(temperatures)):

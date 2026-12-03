@@ -8,7 +8,7 @@ from tppropertygrid import load_model
 from tppropertygrid.eos import attraction, phase
 
 
-def test_prescribed_compositions_on_cuda():
+def test_prescribed_compositions_on_cuda() -> None:
     cuda = pytest.importorskip("numba.cuda")
     if not cuda.is_available():
         pytest.skip("requires an accessible CUDA device or NUMBA_ENABLE_CUDASIM=1")
@@ -32,7 +32,7 @@ def test_prescribed_compositions_on_cuda():
             np.testing.assert_allclose(phi[i], expected_phi, rtol=1e-11, atol=1e-12)
 
 
-def test_cuda_against_java_two_phase_cell():
+def test_cuda_against_java_two_phase_cell() -> None:
     cuda = pytest.importorskip("numba.cuda")
     if not cuda.is_available():
         pytest.skip("requires an accessible CUDA device or NUMBA_ENABLE_CUDASIM=1")

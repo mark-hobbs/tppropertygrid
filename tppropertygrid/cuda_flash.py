@@ -4,24 +4,25 @@ import math
 
 from numba import cuda, float64
 
-from .cuda_cache import kernel_specification
-from .cuda_math import phase_into
+from ._typing import FloatArray, Int8Array, Int32Array
+from .cuda_cache import KernelSpecification, kernel_specification
+from .cuda_math import CudaKernel, cuda_jit, phase_into
 from .flash import FLASH_LIMIT, GAS, INVALID_ROOT, OIL, OK, STABILITY_LIMIT
 from .model import B, OMEGA, PC, R, TC
 
 COMPONENTS = 20
 
 
-@cuda.jit(device=True)
-def total(values):
+@cuda_jit(device=True)
+def total(values: FloatArray) -> float:
     result = 0.0
     for i in range(COMPONENTS):
         result += values[i]
     return result
 
 
-@cuda.jit(device=True)
-def max_abs(values):
+@cuda_jit(device=True)
+def max_abs(values: FloatArray) -> float:
     largest = 0.0
     for i in range(COMPONENTS):
         value = abs(values[i])
@@ -31,16 +32,16 @@ def max_abs(values):
     return largest
 
 
-@cuda.jit(device=True)
-def max_difference(a, b):
+@cuda_jit(device=True)
+def max_difference(a: FloatArray, b: FloatArray) -> float:
     largest = 0.0
     for i in range(COMPONENTS):
         largest = max(largest, abs(a[i] - b[i]))
     return largest
 
 
-@cuda.jit(device=True)
-def extrapolation(change, previous):
+@cuda_jit(device=True)
+def extrapolation(change: FloatArray, previous: FloatArray) -> float:
     norm, dot = 0.0, 0.0
     for i in range(COMPONENTS):
         norm += previous[i] * previous[i]
@@ -51,8 +52,8 @@ def extrapolation(change, previous):
     return 1 / (1 - min(0.98, ratio)) if 0.3 < ratio < 1 else 1.0
 
 
-@cuda.jit(device=True)
-def solve_pivoted(jacobian, direction):
+@cuda_jit(device=True)
+def solve_pivoted(jacobian: FloatArray, direction: FloatArray) -> bool:
     """Solve the small Newton system in the calling thread's private scratch."""
     for i in range(COMPONENTS):
         pivot = i
@@ -77,8 +78,8 @@ def solve_pivoted(jacobian, direction):
     return True
 
 
-@cuda.jit(device=True)
-def rachford_rice(feed, k):
+@cuda_jit(device=True)
+def rachford_rice(feed: FloatArray, k: FloatArray) -> float:
     left, right = 0.0, 0.0
     for i in range(COMPONENTS):
         term = feed[i] * (k[i] - 1)
@@ -107,8 +108,18 @@ def rachford_rice(feed, k):
     return beta
 
 
-@cuda.jit(device=True)
-def split_residual(T, P, feed, log_k, aij, pure, y, x, residual):
+@cuda_jit(device=True)
+def split_residual(
+    T: float,
+    P: float,
+    feed: FloatArray,
+    log_k: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    y: FloatArray,
+    x: FloatArray,
+    residual: FloatArray,
+) -> tuple[float, float, float]:
     k = cuda.local.array(COMPONENTS, float64)
     for i in range(COMPONENTS):
         k[i] = math.exp(log_k[i])
@@ -128,10 +139,21 @@ def split_residual(T, P, feed, log_k, aij, pure, y, x, residual):
     return beta, zv, zl
 
 
-@cuda.jit(device=True)
+@cuda_jit(device=True)
 def split_newton(
-    T, P, feed, log_k, aij, pure, change, error, trial_y, trial_x, trial, residual
-):
+    T: float,
+    P: float,
+    feed: FloatArray,
+    log_k: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    change: FloatArray,
+    error: float,
+    trial_y: FloatArray,
+    trial_x: FloatArray,
+    trial: FloatArray,
+    residual: FloatArray,
+) -> bool:
     jacobian = cuda.local.array((COMPONENTS, COMPONENTS), float64)
     direction = cuda.local.array(COMPONENTS, float64)
     for i in range(COMPONENTS):
@@ -158,8 +180,17 @@ def split_newton(
     return False
 
 
-@cuda.jit(device=True)
-def split(T, P, feed, seed, aij, pure, y, x):
+@cuda_jit(device=True)
+def split(
+    T: float,
+    P: float,
+    feed: FloatArray,
+    seed: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    y: FloatArray,
+    x: FloatArray,
+) -> tuple[float, float, float, int, int]:
     log_k = cuda.local.array(COMPONENTS, float64)
     previous = cuda.local.array(COMPONENTS, float64)
     change = cuda.local.array(COMPONENTS, float64)
@@ -219,8 +250,17 @@ def split(T, P, feed, seed, aij, pure, y, x):
     return beta, zv, zl, iteration, FLASH_LIMIT
 
 
-@cuda.jit(device=True)
-def stability_residual(T, P, log_w, potential, aij, pure, x, residual):
+@cuda_jit(device=True)
+def stability_residual(
+    T: float,
+    P: float,
+    log_w: FloatArray,
+    potential: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    x: FloatArray,
+    residual: FloatArray,
+) -> None:
     for i in range(COMPONENTS):
         x[i] = math.exp(log_w[i])
     w_total = total(x)
@@ -231,8 +271,18 @@ def stability_residual(T, P, log_w, potential, aij, pure, x, residual):
         residual[i] = potential[i] - residual[i] - log_w[i]
 
 
-@cuda.jit(device=True)
-def stability_newton(T, P, x, potential, aij, pure, error, candidate, residual):
+@cuda_jit(device=True)
+def stability_newton(
+    T: float,
+    P: float,
+    x: FloatArray,
+    potential: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    error: float,
+    candidate: FloatArray,
+    residual: FloatArray,
+) -> bool:
     log_w = cuda.local.array(COMPONENTS, float64)
     base = cuda.local.array(COMPONENTS, float64)
     direction = cuda.local.array(COMPONENTS, float64)
@@ -270,8 +320,18 @@ def stability_newton(T, P, x, potential, aij, pure, error, candidate, residual):
     return False
 
 
-@cuda.jit(device=True)
-def minimize_tpd(T, P, x, potential, aij, pure, gradient, direction, candidate):
+@cuda_jit(device=True)
+def minimize_tpd(
+    T: float,
+    P: float,
+    x: FloatArray,
+    potential: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    gradient: FloatArray,
+    direction: FloatArray,
+    candidate: FloatArray,
+) -> tuple[float, int, bool]:
     radius = 1.0
     for iteration in range(1, 6001):
         phase_into(T, P, x, aij, pure, 0, gradient)
@@ -310,8 +370,15 @@ def minimize_tpd(T, P, x, potential, aij, pure, gradient, direction, candidate):
     return distance, iteration, False
 
 
-@cuda.jit(device=True)
-def stability(T, P, potential, x, aij, pure):
+@cuda_jit(device=True)
+def stability(
+    T: float,
+    P: float,
+    potential: FloatArray,
+    x: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+) -> tuple[float, int, bool]:
     previous = cuda.local.array(COMPONENTS, float64)
     change = cuda.local.array(COMPONENTS, float64)
     trial = cuda.local.array(COMPONENTS, float64)
@@ -362,8 +429,19 @@ def stability(T, P, potential, x, aij, pure):
     return distance, iteration + descent_iterations, done
 
 
-@cuda.jit(device=True)
-def store_split(state, beta, y, x, zv, zl, fraction, composition, roots, identity):
+@cuda_jit(device=True)
+def store_split(
+    state: int,
+    beta: float,
+    y: FloatArray,
+    x: FloatArray,
+    zv: float,
+    zl: float,
+    fraction: FloatArray,
+    composition: FloatArray,
+    roots: FloatArray,
+    identity: Int8Array,
+) -> None:
     if zv < zl:
         beta, y, x, zv, zl = 1 - beta, x, y, zl, zv
     fraction[0, state], fraction[1, state] = beta, 1 - beta
@@ -373,10 +451,20 @@ def store_split(state, beta, y, x, zv, zl, fraction, composition, roots, identit
         composition[0, i, state], composition[1, i, state] = y[i], x[i]
 
 
-@cuda.jit(device=True)
+@cuda_jit(device=True)
 def flash_state(
-    state, T, P, feed, aij, pure, tc_extrema, fraction, composition, roots, identity
-):
+    state: int,
+    T: float,
+    P: float,
+    feed: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    tc_extrema: Int32Array,
+    fraction: FloatArray,
+    composition: FloatArray,
+    roots: FloatArray,
+    identity: Int8Array,
+) -> tuple[int, int, int]:
     potential = cuda.local.array(COMPONENTS, float64)
     z, _, b = phase_into(T, P, feed, aij, pure, 0, potential)
     if not math.isfinite(z):
@@ -450,24 +538,24 @@ def flash_state(
     return 1, iterations, OK
 
 
-def _build_flash_kernel(specification):
-    @cuda.jit(fastmath=False, cache=True)
+def _build_flash_kernel(specification: KernelSpecification) -> CudaKernel:
+    @cuda_jit(fastmath=False, cache=True)
     def flash_kernel(
-        T,
-        P,
-        matrix_indices,
-        attraction,
-        feed,
-        pure,
-        tc_extrema,
-        count,
-        fraction,
-        composition,
-        roots,
-        identity,
-        iterations,
-        status,
-    ):
+        T: FloatArray,
+        P: FloatArray,
+        matrix_indices: Int32Array,
+        attraction: FloatArray,
+        feed: FloatArray,
+        pure: FloatArray,
+        tc_extrema: Int32Array,
+        count: Int8Array,
+        fraction: FloatArray,
+        composition: FloatArray,
+        roots: FloatArray,
+        identity: Int8Array,
+        iterations: Int32Array,
+        status: Int8Array,
+    ) -> None:
         state = cuda.grid(1)
         if state >= T.size:
             return

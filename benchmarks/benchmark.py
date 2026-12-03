@@ -1,5 +1,6 @@
 """Run and compare the full-grid Java and Python benchmarks from the notebook."""
 
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 import hashlib
@@ -11,7 +12,11 @@ from statistics import median
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, SupportsIndex
 from urllib.request import urlopen
+
+if TYPE_CHECKING:
+    from benchmarks.check import GridData
 
 REPO = Path(__file__).resolve().parents[1]
 REFERENCE_OUTPUT = REPO / "reference-output"
@@ -34,14 +39,18 @@ class BenchmarkResult:
     shape: tuple[int, int] = (GRID_SIZE, GRID_SIZE)
 
 
-def _grid_dimensions(pressures, temperatures):
+def _grid_dimensions(
+    pressures: SupportsIndex, temperatures: SupportsIndex
+) -> tuple[int, int]:
     pressures, temperatures = operator.index(pressures), operator.index(temperatures)
     if min(pressures, temperatures) < 1:
         raise ValueError("Grid dimensions must be positive integers")
     return pressures, temperatures
 
 
-def _command_output(args, *, cwd=REPO, env=None):
+def _command_output(
+    args: Sequence[str], *, cwd: Path = REPO, env: Mapping[str, str] | None = None
+) -> str:
     result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True)
     if result.returncode:
         print(result.stdout, end="")
@@ -50,7 +59,7 @@ def _command_output(args, *, cwd=REPO, env=None):
     return result.stdout
 
 
-def _java17():
+def _java17() -> tuple[str, str | None]:
     java_home = os.environ.get("JAVA_HOME")
     local_java_home = REFERENCE_OUTPUT / "java17"
     if not java_home and (local_java_home / "bin" / "java").is_file():
@@ -71,7 +80,7 @@ def _java17():
     return java, java_home
 
 
-def _build_jar(java_home):
+def _build_jar(java_home: str | None) -> Path:
     checkout = REPO / "neqsim-benchmark"
     if not checkout.is_dir():
         raise FileNotFoundError(
@@ -97,10 +106,10 @@ def _build_jar(java_home):
     return checkout / "target" / "benchmarks.jar"
 
 
-def _jmh_processor():
+def _jmh_processor() -> Path:
     artifact = "jmh-generator-annprocess"
     repository = Path(
-        os.environ.get("MAVEN_REPOSITORY", Path.home() / ".m2/repository")
+        os.environ.get("MAVEN_REPOSITORY", str(Path.home() / ".m2/repository"))
     )
     repository = repository.expanduser().resolve()
     processor = (
@@ -141,11 +150,11 @@ def _jmh_processor():
 class JavaBenchmark:
     """Reuse one resolved reference JAR for timings and diagnostic exports."""
 
-    def __init__(self, jar=DEFAULT_JAR):
+    def __init__(self, jar: str | Path | None = DEFAULT_JAR) -> None:
         self.jar = jar
 
     @cached_property
-    def _installation(self):
+    def _installation(self) -> tuple[str, str | None, Path]:
         java, java_home = _java17()
         jar = self.jar
         if jar == DEFAULT_JAR and not DEFAULT_JAR.is_file():
@@ -155,7 +164,7 @@ class JavaBenchmark:
             raise FileNotFoundError(benchmark_jar)
         return java, java_home, benchmark_jar
 
-    def _export(self, *args):
+    def _export(self, *args: str | int | Path) -> str:
         java, _, jar = self._installation
         return _command_output(
             [
@@ -168,7 +177,9 @@ class JavaBenchmark:
             ]
         )
 
-    def _jmh_command(self, directory, pressures, temperatures):
+    def _jmh_command(
+        self, directory: Path, pressures: int, temperatures: int
+    ) -> list[str]:
         java, java_home, jar = self._installation
         if (pressures, temperatures) == (GRID_SIZE, GRID_SIZE):
             return [
@@ -209,7 +220,13 @@ class JavaBenchmark:
             f"temperatures={temperatures}",
         ]
 
-    def run(self, *, pressures=GRID_SIZE, temperatures=GRID_SIZE, repeats=3):
+    def run(
+        self,
+        *,
+        pressures: SupportsIndex = GRID_SIZE,
+        temperatures: SupportsIndex = GRID_SIZE,
+        repeats: int = 3,
+    ) -> BenchmarkResult:
         """Time the selected grid with JMH and read its checksum in a separate JVM."""
         pressures, temperatures = _grid_dimensions(pressures, temperatures)
         jmh_options = "-bm avgt -tu ms -t 1 -f 1 -wf 0 -wi 1 -w 1ms -r 1ms".split()
@@ -247,7 +264,12 @@ class JavaBenchmark:
             "Java JMH (1 thread)", samples_ms, checksum, shape=(temperatures, pressures)
         )
 
-    def phase_grid(self, *, pressures=GRID_SIZE, temperatures=GRID_SIZE):
+    def phase_grid(
+        self,
+        *,
+        pressures: SupportsIndex = GRID_SIZE,
+        temperatures: SupportsIndex = GRID_SIZE,
+    ) -> "GridData":
         """Export the serial Java grid outside the timing runs."""
         from benchmarks.check import read_export
 
@@ -265,8 +287,12 @@ class JavaBenchmark:
 
 
 def run_java(
-    *, pressures=GRID_SIZE, temperatures=GRID_SIZE, repeats=3, jar=DEFAULT_JAR
-):
+    *,
+    pressures: SupportsIndex = GRID_SIZE,
+    temperatures: SupportsIndex = GRID_SIZE,
+    repeats: int = 3,
+    jar: str | Path | None = DEFAULT_JAR,
+) -> BenchmarkResult:
     """Run Java JMH with a new benchmark runner."""
     return JavaBenchmark(jar).run(
         pressures=pressures, temperatures=temperatures, repeats=repeats
@@ -274,13 +300,13 @@ def run_java(
 
 
 def run_python(
-    backends,
+    backends: Iterable[str],
     *,
-    pressures=GRID_SIZE,
-    temperatures=GRID_SIZE,
-    repeats=3,
-    parallel_threads=2,
-):
+    pressures: SupportsIndex = GRID_SIZE,
+    temperatures: SupportsIndex = GRID_SIZE,
+    repeats: int = 3,
+    parallel_threads: int = 2,
+) -> list[BenchmarkResult]:
     """Time each requested backend in a fresh Python process."""
     pressures, temperatures = _grid_dimensions(pressures, temperatures)
     results = []
@@ -324,7 +350,9 @@ def run_python(
     return results
 
 
-def comparison_markdown(java=None, python=()):
+def comparison_markdown(
+    java: BenchmarkResult | None = None, python: Iterable[BenchmarkResult] = ()
+) -> str:
     """Format timings and checksums; use python=results for a Python-only table."""
     python = tuple(python)
     results = python if java is None else (java, *python)

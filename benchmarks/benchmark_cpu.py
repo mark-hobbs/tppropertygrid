@@ -6,20 +6,30 @@ import json
 import os
 import platform
 import time
+from typing import Protocol
 
 
-def invoke(run, pressures, temperatures, backend):
+class ChecksumRunner(Protocol):
+    def __call__(
+        self, pressures: int, temperatures: int, /, *, backend: str
+    ) -> float: ...
+
+
+def invoke(
+    run: ChecksumRunner, pressures: int, temperatures: int, backend: str
+) -> dict[str, float]:
     started = time.perf_counter()
     checksum = run(pressures, temperatures, backend=backend)
     return {"seconds": time.perf_counter() - started, "checksum": checksum}
 
 
-def profile_cuda(pressures, temperatures):
+def profile_cuda(pressures: int, temperatures: int) -> dict[str, object]:
     import numpy as np
 
     from benchmarks.benchmark_cuda_phase import gpu_info
     from tppropertygrid import load_model
-    from tppropertygrid.cuda_grid import flash_kernel, run_cuda
+    from tppropertygrid.cuda_flash import flash_kernel
+    from tppropertygrid.cuda_grid import run_cuda
 
     temperature = (273.15 - 20.0) + 170.0 * np.arange(temperatures) / max(
         1, temperatures - 1
@@ -27,7 +37,7 @@ def profile_cuda(pressures, temperatures):
     pressure = 1.0 + 249.0 * np.arange(pressures) / max(1, pressures - 1)
     t, p = np.repeat(temperature, pressures), np.tile(pressure, temperatures)
     model = load_model()
-    events_ms = {}
+    events_ms: dict[str, float] = {}
     run_cuda(t, p, model, diagnostics=False, timings=events_ms)
     _, counts, _, _, _, _, iterations, status, *_ = run_cuda(
         t, p, model, diagnostics=True

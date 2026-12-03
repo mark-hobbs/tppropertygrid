@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 # NeqSim's bar and 1e-5 m³/mol are paired so that P*V is in J/mol.
 R = 8.3144621
@@ -34,8 +35,10 @@ FIELDS = (
     "liquid_viscosity_3",
 )
 
+from ._typing import FloatArray
 
-def _array(values):
+
+def _array(values: ArrayLike) -> FloatArray:
     array = np.ascontiguousarray(values, dtype=np.float64)
     array.flags.writeable = False
     return array
@@ -44,15 +47,15 @@ def _array(values):
 @dataclass(frozen=True)
 class Model:
     names: tuple[str, ...]
-    feed: np.ndarray
-    pure: np.ndarray
-    cp: np.ndarray
-    interaction: np.ndarray
-    methane: np.ndarray
-    methane_cp: np.ndarray
-    csp: np.ndarray
-    diffusion: np.ndarray
-    correlations: np.ndarray
+    feed: FloatArray
+    pure: FloatArray
+    cp: FloatArray
+    interaction: FloatArray
+    methane: FloatArray
+    methane_cp: FloatArray
+    csp: FloatArray
+    diffusion: FloatArray
+    correlations: FloatArray
 
 
 def load_model(path: str | Path | None = None) -> Model:

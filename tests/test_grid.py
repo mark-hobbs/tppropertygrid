@@ -6,6 +6,7 @@ import pytest
 
 from benchmarks.check import compare
 from tppropertygrid import (
+    Model,
     PropertyGrid,
     SystemPrEos,
     ThermodynamicOperations,
@@ -21,25 +22,26 @@ FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
 
 
 @pytest.fixture(scope="module")
-def model():
+def model() -> Model:
     return load_model()
 
 
 @pytest.mark.parametrize(
     "temperatures,pressures", [(1, 1), (1, 5), (5, 1), (3, 7), (0, 5), (5, 0), (5, 5)]
 )
-def test_grid_against_java(temperatures, pressures):
+def test_grid_against_java(temperatures: int, pressures: int) -> None:
     table = property_grid(pressures, temperatures, diagnostics=True)
     assert table.properties.shape == (temperatures, pressures, 7)
     assert np.all(table.status == 0)
     with np.load(FIXTURES / f"{temperatures}x{pressures}.npz") as reference:
         report, _, _ = compare(reference, vars(table) | {"checksum": table.checksum})
     assert report["failed_cells"] == 0
-    assert abs(report["checksum_delta"]) <= report["checksum_budget"]
+    delta = report["checksum_delta"]
+    assert delta is not None and abs(delta) <= report["checksum_budget"]
     assert property_grid(pressures, temperatures) == table.checksum
 
 
-def test_off_grid_and_parallel(model):
+def test_off_grid_and_parallel(model: Model) -> None:
     with np.load(FIXTURES / "off-grid.npz") as reference:
         first = evaluate_tp_batch(
             model, reference["temperature"], reference["pressure"]
@@ -54,7 +56,7 @@ def test_off_grid_and_parallel(model):
         np.testing.assert_array_equal(getattr(second, key), expected)
 
 
-def test_state_validation(model):
+def test_state_validation(model: Model) -> None:
     with pytest.raises(ValueError, match="positive finite"):
         evaluate_tp_batch(model, 300.0, 0.0)
     with pytest.raises(ValueError, match="Unknown batch backend"):
@@ -62,7 +64,7 @@ def test_state_validation(model):
     assert property_grid(-1, 5) == 0.0
 
 
-def test_object_api_and_phase_views(model):
+def test_object_api_and_phase_views(model: Model) -> None:
     operations = ThermodynamicOperations(SystemPrEos(model))
     grid = PropertyGrid(operations)
     table = grid.evaluate(pressures=1, temperatures=1, diagnostics=True)
@@ -91,7 +93,7 @@ def test_object_api_and_phase_views(model):
         table.phases_at(0)
 
 
-def test_java_fluid_lifecycle(model):
+def test_java_fluid_lifecycle(model: Model) -> None:
     fluid = SystemPrEos(model)
     operations = ThermodynamicOperations(fluid)
     fluid.set_temperature(253.15)
@@ -106,7 +108,7 @@ def test_java_fluid_lifecycle(model):
     with pytest.raises(RuntimeError, match="init_properties"):
         fluid.get_density("kg/m3")
 
-    assert fluid.init_properties() is None
+    assert fluid.init_properties() is None  # type: ignore[func-returns-value]
     first = fluid.get_result()
     properties = [
         fluid.get_density("kg/m3"),
@@ -139,7 +141,7 @@ def test_java_fluid_lifecycle(model):
     assert first.pressure.item() == 1.0
 
 
-def test_cubic_nearly_coincident_roots():
+def test_cubic_nearly_coincident_roots() -> None:
     roots = np.array([0.24999, 0.25001, 0.7])
     a, b, c = np.poly(roots)[1:]
     lo, hi = cubic_extrema(a, b, c, 0.1)
@@ -149,14 +151,14 @@ def test_cubic_nearly_coincident_roots():
     assert low == high == hi
 
 
-def test_phase_properties_and_diffusion(model):
+def test_phase_properties_and_diffusion(model: Model) -> None:
     with (
         np.load(FIXTURES / "5x5.npz") as ref,
         gzip.open(FIXTURES / "5x5-serial-phases.tsv.gz", "rt") as stream,
     ):
         for line in stream:
-            i, j, label, *columns = line.split()
-            i, j, k = int(i), int(j), 0 if label == "gas" else 1
+            row, column, label, *columns = line.split()
+            i, j, k = int(row), int(column), 0 if label == "gas" else 1
             if ref["phase_count"][i, j] == 1:
                 k = 0
             expected = np.asarray(columns, dtype=float)
@@ -216,7 +218,7 @@ def test_phase_properties_and_diffusion(model):
             np.testing.assert_allclose(actual, expected[1:], atol=2e-10, rtol=2e-9)
 
 
-def test_material_balance_and_fugacity(model):
+def test_material_balance_and_fugacity(model: Model) -> None:
     result = property_grid(5, 5, diagnostics=True)
     x = np.nan_to_num(result.composition)
     np.testing.assert_allclose(result.beta.sum(axis=-1), 1, atol=2e-15, rtol=0)

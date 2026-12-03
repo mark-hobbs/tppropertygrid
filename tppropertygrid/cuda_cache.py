@@ -9,8 +9,10 @@ on the next run, even if the kernel's own source file is unchanged.
 from hashlib import sha256
 from importlib.resources import files
 
+KernelSpecification = tuple[int, str]
 
-def _source_revision():
+
+def _source_revision() -> str:
     """Hash the names and contents of the package's top-level .py files.
 
     Sorting by name keeps the SHA-256 digest independent of directory order.
@@ -29,7 +31,7 @@ def _source_revision():
 _SOURCE_REVISION = _source_revision()
 
 
-def kernel_specification(count):
+def kernel_specification(count: int) -> KernelSpecification:
     """Return the fixed kernel dimension and source hash as a tuple.
 
     ``count`` is the dimension the kernel reads as ``specification[0]``. It is

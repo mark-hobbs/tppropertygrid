@@ -1,14 +1,18 @@
 """Full CUDA grid for the dry 20-component Peng–Robinson benchmark."""
 
 import math
+from typing import Literal, overload
 
 import numpy as np
 from numba import cuda, float64
 from numpy.typing import NDArray
 
-from .cuda_cache import kernel_specification
+from ._typing import FloatArray, Int8Array, Int32Array
+from .cuda_cache import KernelSpecification, kernel_specification
 from .cuda_flash import COMPONENTS, flash_kernel
 from .cuda_math import (
+    CudaKernel,
+    cuda_jit,
     gas_binary_diffusion,
     liquid_binary_diffusion,
     liquid_diffusion_inputs,
@@ -18,16 +22,31 @@ from .cuda_math import (
 )
 from .flash import GAS, NONFINITE_PROPERTY, OK
 from .model import A, ALPHA_M, TC, Model
-from .results import FlashedStates
+from .results import (
+    ChecksumArrays,
+    DiagnosticArrays,
+    FlashedStates,
+    PhaseArrays,
+    PhaseReader,
+    PropertyArrays,
+    PropertyReader,
+)
+
+CudaTimings = dict[str, float]
 
 # A phase record holds the inputs needed by mixture assembly. Its layout keeps
 # adjacent states contiguous for every field.
 VOLUME, MASS, DENSITY, ENTHALPY, ENTROPY, CP, VISCOSITY, CONDUCTIVITY, SOUND = range(9)
 
 
-def _build_temperature_kernel(specification):
-    @cuda.jit(fastmath=False, cache=True)
-    def temperature_kernel(temperatures, pure, interaction, matrices):
+def _build_temperature_kernel(specification: KernelSpecification) -> CudaKernel:
+    @cuda_jit(fastmath=False, cache=True)
+    def temperature_kernel(
+        temperatures: FloatArray,
+        pure: FloatArray,
+        interaction: FloatArray,
+        matrices: FloatArray,
+    ) -> None:
         pair = cuda.grid(1)
         pairs = specification[0] * specification[0]
         row = pair // pairs
@@ -54,8 +73,16 @@ def _build_temperature_kernel(specification):
 temperature_kernel = _build_temperature_kernel(kernel_specification(COMPONENTS))
 
 
-@cuda.jit(device=True)
-def diffusion_total(T, P, x, gas, pure, diffusion_parameters, viscosity):
+@cuda_jit(device=True)
+def diffusion_total(
+    T: float,
+    P: float,
+    x: FloatArray,
+    gas: bool,
+    pure: FloatArray,
+    diffusion_parameters: FloatArray,
+    viscosity: float,
+) -> float:
     """Evaluate all binary pairs and use symmetry to stream the matrix sum."""
     total = 0.0
     if gas:
@@ -91,29 +118,29 @@ def diffusion_total(T, P, x, gas, pure, diffusion_parameters, viscosity):
     return total
 
 
-def _build_properties_kernel(specification):
-    @cuda.jit(fastmath=False, cache=True)
+def _build_properties_kernel(specification: KernelSpecification) -> CudaKernel:
+    @cuda_jit(fastmath=False, cache=True)
     def properties_kernel(
-        T,
-        P,
-        matrix_index,
-        matrices,
-        pure,
-        cp,
-        csp,
-        methane,
-        methane_cp,
-        correlations,
-        diffusion,
-        count,
-        composition,
-        roots,
-        identity,
-        status,
-        phase_record,
-        kinematic,
-        diffusion_sum,
-    ):
+        T: FloatArray,
+        P: FloatArray,
+        matrix_index: Int32Array,
+        matrices: FloatArray,
+        pure: FloatArray,
+        cp: FloatArray,
+        csp: FloatArray,
+        methane: FloatArray,
+        methane_cp: FloatArray,
+        correlations: FloatArray,
+        diffusion: FloatArray,
+        count: Int8Array,
+        composition: FloatArray,
+        roots: FloatArray,
+        identity: Int8Array,
+        status: Int8Array,
+        phase_record: FloatArray,
+        kinematic: FloatArray,
+        diffusion_sum: FloatArray,
+    ) -> None:
         lane = cuda.grid(1)
         slot = lane // T.size
         if slot >= 2:
@@ -160,19 +187,19 @@ def _build_properties_kernel(specification):
 properties_kernel = _build_properties_kernel(kernel_specification(COMPONENTS))
 
 
-def _build_mixture_kernel(specification):
-    @cuda.jit(fastmath=False, cache=True)
+def _build_mixture_kernel(specification: KernelSpecification) -> CudaKernel:
+    @cuda_jit(fastmath=False, cache=True)
     def mixture_kernel(
-        count,
-        fraction,
-        phase_record,
-        kinematic,
-        diffusion_sum,
-        status,
-        values,
-        slots,
-        contributions,
-    ):
+        count: Int8Array,
+        fraction: FloatArray,
+        phase_record: FloatArray,
+        kinematic: FloatArray,
+        diffusion_sum: FloatArray,
+        status: Int8Array,
+        values: FloatArray,
+        slots: FloatArray,
+        contributions: FloatArray,
+    ) -> None:
         state = cuda.grid(1)
         if state >= count.size:
             return
@@ -252,13 +279,64 @@ class CudaBackend:
         return FlashedStates(temperature, pressure, read_phases, init_properties)
 
 
-def run_cuda(t, p, model, *, diagnostics, threads=64, timings=None):
+@overload
+def run_cuda(
+    t: FloatArray,
+    p: FloatArray,
+    model: Model,
+    *,
+    diagnostics: Literal[False],
+    threads: int = 64,
+    timings: CudaTimings | None = None,
+) -> ChecksumArrays: ...
+
+
+@overload
+def run_cuda(
+    t: FloatArray,
+    p: FloatArray,
+    model: Model,
+    *,
+    diagnostics: Literal[True],
+    threads: int = 64,
+    timings: CudaTimings | None = None,
+) -> DiagnosticArrays: ...
+
+
+@overload
+def run_cuda(
+    t: FloatArray,
+    p: FloatArray,
+    model: Model,
+    *,
+    diagnostics: bool,
+    threads: int = 64,
+    timings: CudaTimings | None = None,
+) -> PropertyArrays: ...
+
+
+def run_cuda(
+    t: FloatArray,
+    p: FloatArray,
+    model: Model,
+    *,
+    diagnostics: bool,
+    threads: int = 64,
+    timings: CudaTimings | None = None,
+) -> PropertyArrays:
     """Return host arrays or just the contribution/status vectors for a checksum call."""
     _, init_properties = _flash_cuda(t, p, model, threads=threads, timings=timings)
     return init_properties(diagnostics=diagnostics)
 
 
-def _flash_cuda(t, p, model, *, threads=64, timings=None):
+def _flash_cuda(
+    t: FloatArray,
+    p: FloatArray,
+    model: Model,
+    *,
+    threads: int = 64,
+    timings: CudaTimings | None = None,
+) -> tuple[PhaseReader, PropertyReader]:
     if model.feed.size != COMPONENTS:
         raise ValueError(
             f"The CUDA grid requires a {COMPONENTS}-component classic PR model"
@@ -271,7 +349,7 @@ def _flash_cuda(t, p, model, *, threads=64, timings=None):
         contributions = np.empty(0, dtype=np.float64)
         phases = count, z.copy(), np.empty((0, 2, COMPONENTS)), z, labels
 
-        def init_properties(*, diagnostics):
+        def init_empty_properties(*, diagnostics: bool) -> PropertyArrays:
             if diagnostics:
                 return (
                     np.empty((0, 7)),
@@ -285,16 +363,16 @@ def _flash_cuda(t, p, model, *, threads=64, timings=None):
                 )
             return contributions, count
 
-        return lambda: phases, init_properties
+        return lambda: phases, init_empty_properties
     if not cuda.is_available():
         raise RuntimeError("The CUDA TP grid requires an accessible CUDA device")
 
-    def blocks(work):
+    def blocks(work: int) -> int:
         return (work + threads - 1) // threads
 
     events = []
 
-    def record():
+    def record() -> None:
         if timings is not None:
             event = cuda.event()
             event.record()
@@ -361,7 +439,7 @@ def _flash_cuda(t, p, model, *, threads=64, timings=None):
     )
     record()
 
-    def read_phases():
+    def read_phases() -> PhaseArrays:
         return (
             count.copy_to_host(),
             fraction.copy_to_host().T,
@@ -372,7 +450,7 @@ def _flash_cuda(t, p, model, *, threads=64, timings=None):
 
     properties_ready = False
 
-    def init_properties(*, diagnostics):
+    def init_properties(*, diagnostics: bool) -> PropertyArrays:
         nonlocal properties_ready
         if not properties_ready:
             properties_kernel[blocks(2 * size), threads](
@@ -410,6 +488,7 @@ def _flash_cuda(t, p, model, *, threads=64, timings=None):
             )
             record()
             properties_ready = True
+        out: PropertyArrays
         if diagnostics:
             out = (
                 values.copy_to_host().T,

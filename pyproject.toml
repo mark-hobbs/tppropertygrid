@@ -18,7 +18,7 @@ test = ["pytest>=8", "matplotlib>=3.9"]
 include = ["tppropertygrid*"]
 
 [tool.setuptools.package-data]
-tppropertygrid = ["data/*.json"]
+tppropertygrid = ["data/*.json", "py.typed"]
 
 [dependency-groups]
 dev = [

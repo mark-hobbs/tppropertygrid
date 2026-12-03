@@ -4,16 +4,25 @@ import math
 
 import numpy as np
 from numba import cuda
+from numpy.typing import ArrayLike
 
-from .cuda_math import cubic_z
+from ._typing import FloatArray, Int8Array
+from .cuda_math import cubic_z, cuda_jit
 from .eos import PR_D1, PR_D2, SQRT2
-from .model import A, ALPHA_M, B, R, TC
+from .model import A, ALPHA_M, B, R, TC, Model
 
 
-@cuda.jit(fastmath=False)
+@cuda_jit(fastmath=False)
 def phase_kernel(
-    temperature, pressure, composition, preference, pure, interaction, roots, logphi
-):
+    temperature: FloatArray,
+    pressure: FloatArray,
+    composition: FloatArray,
+    preference: Int8Array,
+    pure: FloatArray,
+    interaction: FloatArray,
+    roots: FloatArray,
+    logphi: FloatArray,
+) -> None:
     state = cuda.grid(1)
     if state >= temperature.size:
         return
@@ -52,8 +61,14 @@ def phase_kernel(
 
 
 def evaluate_phases_cuda(
-    model, temperature, pressure, composition, preference=0, *, threads=128
-):
+    model: Model,
+    temperature: ArrayLike,
+    pressure: ArrayLike,
+    composition: ArrayLike,
+    preference: ArrayLike = 0,
+    *,
+    threads: int = 128,
+) -> tuple[FloatArray, FloatArray]:
     """Return Z and ln(phi) for private prescribed phases. Composition has shape (states, components)."""
     if not cuda.is_available():
         raise RuntimeError(

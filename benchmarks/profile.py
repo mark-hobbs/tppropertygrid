@@ -4,6 +4,47 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+from typing import TypedDict
+
+
+class MethodType(TypedDict):
+    name: str
+
+
+class Method(TypedDict):
+    type: MethodType
+    name: str
+
+
+class Frame(TypedDict):
+    method: Method
+
+
+class StackTrace(TypedDict, total=False):
+    frames: list[Frame]
+
+
+class EventValues(TypedDict, total=False):
+    stackTrace: StackTrace | None
+
+
+class Event(TypedDict):
+    values: EventValues
+
+
+class Recording(TypedDict):
+    events: list[Event]
+
+
+class FlightRecording(TypedDict):
+    recording: Recording
+
+
+class ProfileSummary(TypedDict):
+    samples: int
+    stages: Counter[str]
+    top_methods: list[tuple[str, int]]
+
 
 STAGE_MARKERS = {
     "construction": ("BenchmarkFluids.wellFluid",),
@@ -28,10 +69,11 @@ STAGE_MARKERS = {
 }
 
 
-def summarize(recording):
-    stages, methods = Counter(), Counter()
+def summarize(recording: FlightRecording) -> ProfileSummary:
+    stages: Counter[str] = Counter()
+    methods: Counter[str] = Counter()
     for event in recording["recording"]["events"]:
-        frames = event["values"].get("stackTrace") or {}
+        frames: StackTrace = event["values"].get("stackTrace") or {}
         stack = []
         for frame in frames.get("frames", ()):
             method = frame["method"]

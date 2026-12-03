@@ -8,20 +8,39 @@ from pathlib import Path
 import platform
 import subprocess
 import time
+from typing import TypedDict
 
 import numpy as np
-from numba import cuda, get_num_threads, njit, prange, set_num_threads
+from numba import cuda, get_num_threads, prange, set_num_threads
 
+from tppropertygrid._numba import njit
+from tppropertygrid._typing import FloatArray, Int8Array
 from benchmarks.check import load_fixture
-from tppropertygrid import load_model
+from tppropertygrid import Model, load_model
 from tppropertygrid.cuda_phase import evaluate_phases_cuda, phase_kernel
 from tppropertygrid.eos import attraction, phase
+
+PhaseOutputs = tuple[FloatArray, FloatArray]
+
+
+class CpuTiming(TypedDict):
+    threads: int
+    first_call_ms: float
+    wall_ms: list[float]
+
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "150x150.npz"
 
 
 @njit
-def reference_branches(temperature, pressure, composition, java_z, pure, interaction):
+def reference_branches(
+    temperature: FloatArray,
+    pressure: FloatArray,
+    composition: FloatArray,
+    java_z: FloatArray,
+    pure: FloatArray,
+    interaction: FloatArray,
+) -> tuple[FloatArray, FloatArray, Int8Array]:
     roots = np.empty(len(temperature))
     logphi = np.empty_like(composition)
     branches = np.empty(len(temperature), dtype=np.int8)
@@ -37,7 +56,7 @@ def reference_branches(temperature, pressure, composition, java_z, pure, interac
     return roots, logphi, branches
 
 
-def validate(model, fixture):
+def validate(model: Model, fixture: Path) -> dict[str, int | float | list[int]]:
     ref = load_fixture(fixture)
     active = ref["phase_identity"] >= 0
     temperature = np.broadcast_to(ref["temperature"][..., None], active.shape)[active]
@@ -75,7 +94,7 @@ def validate(model, fixture):
     }
 
 
-def gpu_info():
+def gpu_info() -> dict[str, str]:
     device_uuid = cuda.get_current_device().uuid
     if isinstance(device_uuid, bytes):
         device_uuid = device_uuid.decode()
@@ -102,7 +121,9 @@ def gpu_info():
 
 
 @njit
-def mixing_by_temperature(temperature_axis, pure, interaction):
+def mixing_by_temperature(
+    temperature_axis: FloatArray, pure: FloatArray, interaction: FloatArray
+) -> FloatArray:
     n = pure.shape[0]
     matrices = np.empty((temperature_axis.size, n, n))
     for i, temperature in enumerate(temperature_axis):
@@ -111,8 +132,13 @@ def mixing_by_temperature(temperature_axis, pure, interaction):
 
 
 def cpu_phase_grid(
-    temperature, pressure, composition, temperature_axis, pure, interaction
-):
+    temperature: FloatArray,
+    pressure: FloatArray,
+    composition: FloatArray,
+    temperature_axis: FloatArray,
+    pure: FloatArray,
+    interaction: FloatArray,
+) -> tuple[FloatArray, FloatArray]:
     matrices = mixing_by_temperature(temperature_axis, pure, interaction)
     z = np.empty(temperature.size)
     logphi = np.empty_like(composition)
@@ -128,9 +154,17 @@ cpu_phase_serial = njit(cpu_phase_grid)
 cpu_phase_parallel = njit(parallel=True)(cpu_phase_grid)
 
 
-def measure_cpu(model, t, temperature, pressure, composition, gpu_result, repeats):
+def measure_cpu(
+    model: Model,
+    t: FloatArray,
+    temperature: FloatArray,
+    pressure: FloatArray,
+    composition: FloatArray,
+    gpu_result: PhaseOutputs,
+    repeats: int,
+) -> dict[str, CpuTiming]:
     args = (temperature, pressure, composition, t, model.pure, model.interaction)
-    timings = {}
+    timings: dict[str, CpuTiming] = {}
     original_threads = get_num_threads()
     variants = [("serial", 1, cpu_phase_serial)]
     if original_threads >= 2:
@@ -158,7 +192,9 @@ def measure_cpu(model, t, temperature, pressure, composition, gpu_result, repeat
     return timings
 
 
-def measure(model, size, repeats):
+def measure(
+    model: Model, size: int, repeats: int
+) -> dict[str, int | float | list[float] | dict[str, CpuTiming]]:
     # The timed batch uses the original feed at independently generated coordinates.
     t = 253.15 + 170 * np.arange(size) / max(1, size - 1)
     p = 1 + 249 * np.arange(size) / max(1, size - 1)
@@ -192,7 +228,7 @@ def measure(model, size, repeats):
     logphi = cuda.device_array((model.feed.size, temperature.size), dtype=np.float64)
     blocks = (temperature.size + 127) // 128
     start, end = cuda.event(), cuda.event()
-    kernel = []
+    kernel: list[float] = []
     for _ in range(repeats):
         start.record()
         phase_kernel[blocks, 128](*device_inputs, roots, logphi)

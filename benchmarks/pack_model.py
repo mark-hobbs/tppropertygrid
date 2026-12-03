@@ -5,13 +5,14 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+from typing import cast
 from zipfile import ZipFile
 
 BENCHMARK_SHA = "300ee17e2bb9fe0c811e7a12e15a178c1f1f3b76"
 NEQSIM_VERSION = "3.30.0"
 
 
-def scalar(value):
+def scalar(value: str) -> str | int | float | bool:
     if value in ("true", "false"):
         return value == "true"
     for convert in (int, float):
@@ -22,7 +23,7 @@ def scalar(value):
     return value
 
 
-def pack(directory, jar):
+def pack(directory: Path, jar: Path) -> dict[str, object]:
     with (directory / "components.tsv").open() as file:
         *components, methane = [
             {key: scalar(value) for key, value in row.items()}
@@ -34,7 +35,7 @@ def pack(directory, jar):
         ]
     with (directory / "model.tsv").open() as file:
         flags = {key: scalar(value) for key, value in csv.reader(file, delimiter="\t")}
-    transport = {}
+    transport: dict[str, list[float] | list[list[float]] | list[str]] = {}
     with (directory / "transport.tsv").open() as file:
         for key, *fields in csv.reader(file, delimiter="\t"):
             if len(fields) == 2:
@@ -53,9 +54,13 @@ def pack(directory, jar):
     n = len(components)
     if n != 20 or components[-1]["name"] != "nC15":
         raise ValueError("Unexpected benchmark component set")
-    if sum(c["moles"] for c in components) != flags["total_moles"]:
+    total_moles = cast(float, flags["total_moles"])
+    if sum(cast(float, c["moles"]) for c in components) != total_moles:
         raise ValueError("Unexpected total moles")
-    if any(abs(c["z"] - c["moles"] / flags["total_moles"]) > 2e-16 for c in components):
+    if any(
+        abs(cast(float, c["z"]) - cast(float, c["moles"]) / total_moles) > 2e-16
+        for c in components
+    ):
         raise ValueError("Unexpected feed normalization")
     if len(interactions) != n or any(len(row) != n for row in interactions):
         raise ValueError("Unexpected interaction matrix shape")

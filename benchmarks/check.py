@@ -1,11 +1,17 @@
 """Compare reference or port grids and report per-cell acceptance."""
 
 import argparse
+from collections.abc import Iterable, Mapping
 import gzip
 import json
 from pathlib import Path
+from typing import Any, NotRequired, TypedDict, cast
 
 import numpy as np
+from numpy.lib.npyio import NpzFile
+from numpy.typing import NDArray
+
+from tppropertygrid._typing import FloatArray, Int8Array
 
 FIELDS = (
     "density",
@@ -22,10 +28,57 @@ WEIGHTS = np.array([0.001, 0.001, 1.0, 1.0, 1.0, 1.0, 0.001])
 BETA_TOLERANCE = 1e-7
 BALANCE_TOLERANCE = 1e-8
 
+BoolArray = NDArray[np.bool_]
 
-def read_export(path, temperatures, pressures):
+
+class GridData(TypedDict):
+    temperature: FloatArray
+    pressure: FloatArray
+    properties: FloatArray
+    phase_count: Int8Array
+    beta: FloatArray
+    composition: FloatArray
+    z: FloatArray
+    phase_identity: Int8Array
+    checksum: NotRequired[float | FloatArray | None]
+    contributions: NotRequired[FloatArray]
+    iterations: NotRequired[NDArray[np.signedinteger]]
+    stability_outcome: NotRequired[NDArray[np.str_]]
+
+
+GridSource = Mapping[str, object] | NpzFile
+
+
+class PropertyComparison(TypedDict):
+    failures: int
+    nonfinite: int
+    max_abs: float
+    p99_abs: float
+    worst_tp: list[float] | None
+
+
+class ComparisonReport(TypedDict):
+    cells: int
+    topology_mismatches: list[list[int]]
+    phase_count_mismatches: list[list[int]]
+    equivalent_with_swapped_phase_labels: list[list[int]]
+    beta_failures: int
+    beta_max_abs: float
+    composition_failures: int
+    composition_max_abs: float
+    reference_checksum: float
+    checksum_delta: float | None
+    checksum_relative_delta: float | None
+    checksum_budget: float
+    properties: dict[str, PropertyComparison]
+    failed_cells: int
+    failed_indices: list[list[int]]
+    failed_states: list[list[float]]
+
+
+def read_export(path: Path, temperatures: int, pressures: int) -> GridData:
     shape = (temperatures, pressures)
-    arrays = {
+    arrays: GridData = {
         "temperature": np.empty(shape),
         "pressure": np.empty(shape),
         "properties": np.empty(shape + (7,)),
@@ -86,14 +139,18 @@ def read_export(path, temperatures, pressures):
     return arrays
 
 
-def ordered_sum(values):
+def ordered_sum(values: FloatArray) -> float:
     total = 0.0
     for value in values.flat:
         total += float(value)
     return total
 
 
-def compare(reference, candidate):
+def compare(
+    reference: GridSource, candidate: GridSource
+) -> tuple[ComparisonReport, FloatArray, BoolArray]:
+    reference = cast(GridData, reference)
+    candidate = cast(GridData, candidate)
     for axis in ("temperature", "pressure"):
         if not np.array_equal(candidate[axis], reference[axis]):
             raise ValueError(f"Different {axis} coordinates")
@@ -123,13 +180,14 @@ def compare(reference, candidate):
         & (swapped_beta <= BETA_TOLERANCE)
         & (swapped_x <= BETA_TOLERANCE)
     )
+    reference_checksum = float(cast("float | FloatArray", reference["checksum"]))
     candidate_checksum = candidate["checksum"]
     checksum_delta = (
-        float(candidate_checksum - reference["checksum"])
+        float(candidate_checksum - reference_checksum)
         if candidate_checksum is not None
         else None
     )
-    report = {
+    report: ComparisonReport = {
         "cells": int(topology.size),
         "topology_mismatches": np.argwhere(topology).tolist(),
         "phase_count_mismatches": np.argwhere(
@@ -140,15 +198,18 @@ def compare(reference, candidate):
         "beta_max_abs": float(beta.max(initial=0)),
         "composition_failures": int((x > BETA_TOLERANCE).sum()),
         "composition_max_abs": float(x.max(initial=0)),
-        "reference_checksum": float(reference["checksum"]),
+        "reference_checksum": reference_checksum,
         "checksum_delta": checksum_delta,
         "checksum_relative_delta": (
-            checksum_delta / abs(reference["checksum"])
-            if checksum_delta is not None and reference["checksum"] != 0
+            checksum_delta / abs(reference_checksum)
+            if checksum_delta is not None and reference_checksum != 0
             else None
         ),
         "checksum_budget": float(np.sum(limits * WEIGHTS)),
         "properties": {},
+        "failed_cells": 0,
+        "failed_indices": [],
+        "failed_states": [],
     }
     failed = topology | (beta > BETA_TOLERANCE) | (x > BETA_TOLERANCE)
     for k, name in enumerate(FIELDS):
@@ -186,11 +247,18 @@ def compare(reference, candidate):
     return report, errors, topology
 
 
-def plot(reference, errors, topology, path, title):
+def plot(
+    reference: GridSource,
+    errors: FloatArray,
+    topology: BoolArray,
+    path: Path,
+    title: str,
+) -> None:
     import matplotlib.pyplot as plt
     from matplotlib.colors import SymLogNorm
 
-    t, p = reference["temperature"], reference["pressure"]
+    coordinates = cast(GridData, reference)
+    t, p = coordinates["temperature"], coordinates["pressure"]
     figure, axes = plt.subplots(2, 4, figsize=(14, 7), layout="constrained")
     for i, ax in enumerate(axes.flat):
         image = topology if i == 0 else errors[..., i - 1]
@@ -216,33 +284,41 @@ def plot(reference, errors, topology, path, title):
     plt.close(figure)
 
 
-def _composition_path(path):
+def _composition_path(path: Path) -> Path:
     return path.with_name(f"{path.stem}-composition.npz")
 
 
-def load_fixture(path):
+def load_fixture(path: Path) -> GridData:
     """Read a reference grid, including its companion composition archive when present."""
     with np.load(path) as archive:
         reference = dict(archive)
     if "composition" not in reference:
         with np.load(_composition_path(path)) as archive:
             reference["composition"] = archive["composition"]
-    return reference
+    return cast(GridData, reference)
 
 
-def write_fixture(path, reference):
+def write_fixture(path: Path, reference: GridData) -> None:
     """Keep the published full-grid fixture below the GitLab single-file limit."""
+    arrays = cast("Mapping[str, Any]", reference)
     if reference["phase_count"].shape == (150, 150):
         np.savez_compressed(
             _composition_path(path), composition=reference["composition"]
         )
-        reference = {
+        arrays = {
             key: value for key, value in reference.items() if key != "composition"
         }
-    np.savez_compressed(path, **reference)
+    np.savez_compressed(path, **arrays)
 
 
-def history(source, destination, temperatures, pressures, plots, orders):
+def history(
+    source: Path,
+    destination: Path,
+    temperatures: int,
+    pressures: int,
+    plots: bool,
+    orders: Iterable[str],
+) -> dict[str, ComparisonReport]:
     stem = f"{temperatures}x{pressures}"
     reference = read_export(source / f"{stem}-serial.tsv.gz", temperatures, pressures)
     upstream = float((source / f"{stem}.upstream.txt").read_text())

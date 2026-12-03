@@ -3,8 +3,9 @@
 import math
 
 import numpy as np
-from numba import njit
 
+from ._numba import njit
+from ._typing import FloatArray, Int8Array
 from .eos import phase
 from .linear import solve_pivoted
 from .model import B, OMEGA, PC, TC, R
@@ -13,8 +14,11 @@ OK, INVALID_ROOT, STABILITY_LIMIT, FLASH_LIMIT, NONFINITE_PROPERTY = range(5)
 GAS, OIL = 0, 1
 
 
+FlashResult = tuple[int, FloatArray, FloatArray, FloatArray, Int8Array, int, int]
+
+
 @njit(cache=True)
-def rachford_rice(feed, k):
+def rachford_rice(feed: FloatArray, k: FloatArray) -> float:
     """Solve for vapor fraction, returning an endpoint when no split is bracketed."""
     delta = k - 1
     if np.sum(feed * delta) <= 0:
@@ -38,7 +42,15 @@ def rachford_rice(feed, k):
 
 
 @njit(cache=True)
-def stability(T, P, potential, guess, aij, pure, preference):
+def stability(
+    T: float,
+    P: float,
+    potential: FloatArray,
+    guess: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    preference: int,
+) -> tuple[float, FloatArray, int, bool]:
     """Minimize tangent-plane distance by successive substitution."""
     x = guess / np.sum(guess)
     previous = np.zeros(len(x))
@@ -76,7 +88,14 @@ def stability(T, P, potential, guess, aij, pure, preference):
 
 
 @njit(cache=True)
-def minimize_tpd(T, P, x, potential, aij, pure):
+def minimize_tpd(
+    T: float,
+    P: float,
+    x: FloatArray,
+    potential: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+) -> tuple[float, FloatArray, int, bool]:
     """Safeguarded descent of TPD when successive substitution stalls."""
     radius = 1.0
     for iteration in range(1, 6001):
@@ -109,14 +128,31 @@ def minimize_tpd(T, P, x, potential, aij, pure):
 
 
 @njit(cache=True)
-def stability_residual(T, P, log_w, potential, aij, pure, preference):
+def stability_residual(
+    T: float,
+    P: float,
+    log_w: FloatArray,
+    potential: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    preference: int,
+) -> FloatArray:
     w = np.exp(log_w)
     _, logphi, _, _ = phase(T, P, w / np.sum(w), aij, pure, preference)
     return potential - logphi - log_w
 
 
 @njit(cache=True)
-def stability_newton(T, P, x, potential, aij, pure, preference, error):
+def stability_newton(
+    T: float,
+    P: float,
+    x: FloatArray,
+    potential: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    preference: int,
+    error: float,
+) -> tuple[bool, FloatArray]:
     n = len(x)
     log_w = np.log(x)
     base = stability_residual(T, P, log_w, potential, aij, pure, preference)
@@ -144,7 +180,7 @@ def stability_newton(T, P, x, potential, aij, pure, preference, error):
 
 
 @njit(cache=True)
-def extrapolation(change, previous):
+def extrapolation(change: FloatArray, previous: FloatArray) -> float:
     norm = np.sum(previous * previous)
     if norm == 0:
         return 1.0
@@ -153,7 +189,14 @@ def extrapolation(change, previous):
 
 
 @njit(cache=True)
-def split_residual(T, P, feed, log_k, aij, pure):
+def split_residual(
+    T: float,
+    P: float,
+    feed: FloatArray,
+    log_k: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+) -> tuple[float, FloatArray, FloatArray, float, float, FloatArray]:
     k = np.exp(log_k)
     beta = rachford_rice(feed, k)
     x = feed / (1 + beta * (k - 1))
@@ -166,7 +209,16 @@ def split_residual(T, P, feed, log_k, aij, pure):
 
 
 @njit(cache=True)
-def split_newton(T, P, feed, log_k, aij, pure, change, error):
+def split_newton(
+    T: float,
+    P: float,
+    feed: FloatArray,
+    log_k: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+    change: FloatArray,
+    error: float,
+) -> tuple[bool, FloatArray]:
     n = len(feed)
     jacobian = np.empty((n, n))
     for i in range(n):
@@ -186,7 +238,14 @@ def split_newton(T, P, feed, log_k, aij, pure, change, error):
 
 
 @njit(cache=True)
-def split(T, P, feed, log_k, aij, pure):
+def split(
+    T: float,
+    P: float,
+    feed: FloatArray,
+    log_k: FloatArray,
+    aij: FloatArray,
+    pure: FloatArray,
+) -> tuple[float, FloatArray, FloatArray, float, float, int, int]:
     """Solve phase equilibrium using in-bounds Rachford–Rice updates."""
     previous = np.zeros(len(feed))
     for iteration in range(1, 801):
@@ -224,12 +283,14 @@ def split(T, P, feed, log_k, aij, pure):
 
 
 @njit(cache=True)
-def phase_type(T, P, z, x, pure):
+def phase_type(T: float, P: float, z: float, x: FloatArray, pure: FloatArray) -> int:
     return GAS if z * R * T / P > 1.75 * np.sum(x * pure[:, B]) else OIL
 
 
 @njit(cache=True)
-def flash(T, P, feed, aij, pure):
+def flash(
+    T: float, P: float, feed: FloatArray, aij: FloatArray, pure: FloatArray
+) -> FlashResult:
     """Return phase fractions, compositions, Z, identities, iteration count and status."""
     log_k = np.log(pure[:, PC] / P) + 5.373 * (1 + pure[:, OMEGA]) * (
         1 - pure[:, TC] / T
@@ -293,7 +354,9 @@ def flash(T, P, feed, aij, pure):
 
 
 @njit(cache=True)
-def finish_split(beta, y, x, zv, zl, iterations):
+def finish_split(
+    beta: float, y: FloatArray, x: FloatArray, zv: float, zl: float, iterations: int
+) -> FlashResult:
     # NeqSim orders phases from lowest to highest density, with gas ahead of oil.
     if zv < zl:
         beta, y, x, zv, zl = 1 - beta, x, y, zl, zv
