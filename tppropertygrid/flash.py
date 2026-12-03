@@ -5,14 +5,11 @@ import math
 import numpy as np
 
 from ._numba import njit
+from ._status import FLASH_LIMIT, GAS, INVALID_ROOT, OIL, OK, STABILITY_LIMIT
 from ._typing import FloatArray, Int8Array
 from .eos import phase
 from .linear import solve_pivoted
 from .model import B, OMEGA, PC, TC, R
-
-OK, INVALID_ROOT, STABILITY_LIMIT, FLASH_LIMIT, NONFINITE_PROPERTY = range(5)
-GAS, OIL = 0, 1
-
 
 FlashResult = tuple[int, FloatArray, FloatArray, FloatArray, Int8Array, int, int]
 

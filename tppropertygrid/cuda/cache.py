@@ -8,22 +8,26 @@ on the next run, even if the kernel's own source file is unchanged.
 
 from hashlib import sha256
 from importlib.resources import files
+from importlib.resources.abc import Traversable
 
 KernelSpecification = tuple[int, str]
 
 
 def _source_revision() -> str:
-    """Hash the names and contents of the package's top-level .py files.
-
-    Sorting by name keeps the SHA-256 digest independent of directory order.
-    """
+    """Hash package-relative paths and Python sources in a deterministic order."""
     digest = sha256()
-    source = files(__package__)
-    for entry in sorted(source.iterdir(), key=lambda path: path.name):
-        if entry.name.endswith(".py"):
-            digest.update(entry.name.encode())
-            digest.update(b"\0")
-            digest.update(entry.read_bytes())
+
+    def add_sources(directory: Traversable, prefix: str = "") -> None:
+        for entry in sorted(directory.iterdir(), key=lambda path: path.name):
+            path = prefix + entry.name
+            if entry.is_dir():
+                add_sources(entry, path + "/")
+            elif path.endswith(".py") and entry.is_file():
+                digest.update(path.encode())
+                digest.update(b"\0")
+                digest.update(sha256(entry.read_bytes()).digest())
+
+    add_sources(files("tppropertygrid"))
     return digest.hexdigest()
 
 

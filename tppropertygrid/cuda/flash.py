@@ -4,11 +4,11 @@ import math
 
 from numba import cuda, float64
 
-from ._typing import FloatArray, Int8Array, Int32Array
-from .cuda_cache import KernelSpecification, kernel_specification
-from .cuda_math import CudaKernel, cuda_jit, phase_into
-from .flash import FLASH_LIMIT, GAS, INVALID_ROOT, OIL, OK, STABILITY_LIMIT
-from .model import B, OMEGA, PC, R, TC
+from .._status import FLASH_LIMIT, GAS, INVALID_ROOT, OIL, OK, STABILITY_LIMIT
+from .._typing import FloatArray, Int8Array, Int32Array
+from ..model import B, OMEGA, PC, R, TC
+from .cache import KernelSpecification, kernel_specification
+from .equations import CudaKernel, cuda_jit, phase_into
 
 COMPONENTS = 20
 

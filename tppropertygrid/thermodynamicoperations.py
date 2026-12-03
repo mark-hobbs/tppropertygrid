@@ -23,7 +23,7 @@ class ThermodynamicOperations:
         if backend in ("cpu", "parallel"):
             self._backend = CpuBackend(parallel=backend == "parallel")
         elif backend == "cuda":
-            from .cuda_grid import CudaBackend
+            from .cuda.backend import CudaBackend
 
             self._backend = CudaBackend()
         else:

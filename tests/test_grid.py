@@ -16,7 +16,7 @@ from tppropertygrid import (
 )
 from tppropertygrid.eos import attraction, cubic_extrema, phase, phase_caloric
 from tppropertygrid.model import R
-from tppropertygrid.transport import phase_diffusion, pfct
+from tppropertygrid.physicalproperties import phase_diffusion, pfct
 
 FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
 

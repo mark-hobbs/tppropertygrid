@@ -11,8 +11,7 @@ from typing import Literal, Protocol, SupportsIndex, Unpack, cast, overload
 import numpy as np
 
 from ._numba import njit
-from ._typing import FloatArray, Int8Array, Int32Array
-from .flash import (
+from ._status import (
     FLASH_LIMIT,
     GAS,
     INVALID_ROOT,
@@ -20,6 +19,7 @@ from .flash import (
     OIL,
     STABILITY_LIMIT,
 )
+from ._typing import FloatArray, Int8Array, Int32Array
 from .thermo import PhaseState
 
 FIELDS = (

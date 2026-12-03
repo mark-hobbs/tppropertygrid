@@ -28,8 +28,8 @@ def profile_cuda(pressures: int, temperatures: int) -> dict[str, object]:
 
     from benchmarks.benchmark_cuda_phase import gpu_info
     from tppropertygrid import load_model
-    from tppropertygrid.cuda_flash import flash_kernel
-    from tppropertygrid.cuda_grid import run_cuda
+    from tppropertygrid.cuda.backend import run_cuda
+    from tppropertygrid.cuda.flash import flash_kernel
 
     temperature = (273.15 - 20.0) + 170.0 * np.arange(temperatures) / max(
         1, temperatures - 1

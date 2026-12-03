@@ -17,7 +17,7 @@ from tppropertygrid._numba import njit
 from tppropertygrid._typing import FloatArray, Int8Array
 from benchmarks.check import load_fixture
 from tppropertygrid import Model, load_model
-from tppropertygrid.cuda_phase import evaluate_phases_cuda, phase_kernel
+from tppropertygrid.cuda.phase import evaluate_phases_cuda, phase_kernel
 from tppropertygrid.eos import attraction, phase
 
 PhaseOutputs = tuple[FloatArray, FloatArray]

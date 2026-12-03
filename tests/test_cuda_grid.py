@@ -80,7 +80,7 @@ def test_cuda_fluid_lifecycle(cuda: ModuleType) -> None:
 def test_cuda_near_critical_recovery_and_launch_geometry(cuda: ModuleType) -> None:
     if cuda.config.ENABLE_CUDASIM:
         pytest.skip("the long near-critical stability recovery is tested on hardware")
-    from tppropertygrid.cuda_grid import run_cuda
+    from tppropertygrid.cuda.backend import run_cuda
 
     model = load_model()
     points = [(35, 100), (41, 101), (48, 107), (51, 108), (113, 101), (128, 91)]

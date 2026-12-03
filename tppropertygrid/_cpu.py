@@ -7,9 +7,10 @@ from numba import prange
 from numpy.typing import NDArray
 
 from ._numba import njit
+from ._status import GAS, NONFINITE_PROPERTY, OK
 from ._typing import FloatArray, IndexArray, Int8Array, Int32Array
 from .eos import attraction, phase_caloric
-from .flash import GAS, NONFINITE_PROPERTY, OK, flash
+from .flash import flash
 from .model import Model
 from .physicalproperties import pfct, phase_diffusion
 from .results import FlashedStates, PhaseArrays, PropertyArrays

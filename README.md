@@ -116,26 +116,26 @@ Potential speedups still need to be measured on a GPU. [CUDA event timings](benc
    corrections. A local numerical check across all 37,185 active fixture phases
    found a maximum relative difference of 1.2 × 10⁻¹⁵ in the matrix-vector
    product. The changed summation order still needs full flash validation.
-   [Fugacity calculation](tppropertygrid/eos.py#L110) · [Mixing matrix construction](tppropertygrid/cuda_grid.py#L28)
+   [Fugacity calculation](tppropertygrid/eos.py#L110) · [Mixing matrix construction](tppropertygrid/cuda/grid_kernels.py#L28)
 2. **Reuse solver evaluations.** Carry the accepted gradient from the
    tangent-plane-distance line search into the next iteration to save an EOS
    evaluation. Pass the initial Wilson K values and Rachford–Rice solution into
    the first split residual, which currently recomputes them. The Wilson
    estimates bracketed a split for 20,645 of the 22,500 benchmark states in a
-   local calculation. [Line search](tppropertygrid/cuda_flash.py#L274) · [Wilson initialisation](tppropertygrid/cuda_flash.py#L389) · [Split residual](tppropertygrid/cuda_flash.py#L111)
+   local calculation. [Line search](tppropertygrid/cuda/flash.py#L352) · [Wilson initialisation](tppropertygrid/cuda/flash.py#L473) · [Split residual](tppropertygrid/cuda/flash.py#L112)
 3. **Move expensive recovery into a second kernel.** Try compacting the states
    that need recovery into a second launch and writing their results back at
    their original grid indices. In a local parallel CPU run, 342 states exceeded
    500 iterations, accounted for 18% of recorded iterations and appeared in 117
    of 704 contiguous 32-state groups. Use GPU counters to check warp imbalance
    and whether the common path uses fewer registers and less local memory.
-   [Stability recovery](tppropertygrid/cuda_flash.py#L343) · [A10G kernel resource usage](benchmarks/results/cuda-full-times.json#L137)
+   [Stability recovery](tppropertygrid/cuda/flash.py#L426) · [A10G kernel resource usage](benchmarks/results/cuda-full-times.json#L137)
 4. **Reduce the cost of Newton Jacobians.** The split Jacobian rebuilds 20
    residuals, each evaluating the EOS for both phases. For the stability
    Jacobian, a perturbation changes one unnormalised component, so the
    matrix-vector product can reuse the base product and one matrix column.
    Measure how often Newton runs before investing in an analytic Jacobian.
-   [Split Newton](tppropertygrid/cuda_flash.py#L132) · [Stability Newton](tppropertygrid/cuda_flash.py#L235)
+   [Split Newton](tppropertygrid/cuda/flash.py#L143) · [Stability Newton](tppropertygrid/cuda/flash.py#L275)
 
 Benchmark the sparse EOS calculation and reused solver evaluations independently
 on the same GPU. Compare the warm end-to-end median and `flash_kernel` duration.

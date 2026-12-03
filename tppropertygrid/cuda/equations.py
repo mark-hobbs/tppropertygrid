@@ -6,8 +6,8 @@ from typing import Literal, ParamSpec, Protocol, TypeVar, cast, overload
 
 from numba import cuda
 
-from . import eos, physicalproperties
-from ._numba import CompiledFunction
+from .. import eos, physicalproperties
+from .._numba import CompiledFunction
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R", covariant=True)

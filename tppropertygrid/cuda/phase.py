@@ -6,10 +6,10 @@ import numpy as np
 from numba import cuda
 from numpy.typing import ArrayLike
 
-from ._typing import FloatArray, Int8Array
-from .cuda_math import cubic_z, cuda_jit
-from .eos import PR_D1, PR_D2, SQRT2
-from .model import A, ALPHA_M, B, R, TC, Model
+from .._typing import FloatArray, Int8Array
+from ..eos import PR_D1, PR_D2, SQRT2
+from ..model import A, ALPHA_M, B, R, TC, Model
+from .equations import cubic_z, cuda_jit
 
 
 @cuda_jit(fastmath=False)

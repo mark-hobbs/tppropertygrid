@@ -12,7 +12,7 @@ def test_prescribed_compositions_on_cuda() -> None:
     cuda = pytest.importorskip("numba.cuda")
     if not cuda.is_available():
         pytest.skip("requires an accessible CUDA device or NUMBA_ENABLE_CUDASIM=1")
-    from tppropertygrid.cuda_phase import evaluate_phases_cuda
+    from tppropertygrid.cuda.phase import evaluate_phases_cuda
 
     model = load_model()
     temperatures = np.array([253.15, 253.15, 300.0, 423.15])
@@ -36,7 +36,7 @@ def test_cuda_against_java_two_phase_cell() -> None:
     cuda = pytest.importorskip("numba.cuda")
     if not cuda.is_available():
         pytest.skip("requires an accessible CUDA device or NUMBA_ENABLE_CUDASIM=1")
-    from tppropertygrid.cuda_phase import evaluate_phases_cuda
+    from tppropertygrid.cuda.phase import evaluate_phases_cuda
 
     fixtures = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
     with (
