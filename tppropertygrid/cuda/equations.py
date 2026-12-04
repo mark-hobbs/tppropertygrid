@@ -1,4 +1,9 @@
-"""CUDA versions of the scalar equations shared with the CPU solver."""
+"""Compile shared scalar equations for use inside CUDA kernels.
+
+Numba's CPU dispatchers expose their original Python bodies. This module
+recompiles those bodies for the GPU and binds each dependency to its CUDA
+version, so both backends can use the same equations.
+"""
 
 from collections.abc import Callable
 from types import FunctionType
@@ -14,22 +19,55 @@ _R = TypeVar("_R", covariant=True)
 
 
 class CudaKernel(Protocol):
-    def __getitem__(self, launch: tuple[int, int]) -> Callable[..., None]: ...
+    """Describe the launch and resource queries used on Numba CUDA kernels.
 
-    def get_regs_per_thread(self) -> dict[tuple[object, ...], int]: ...
+    This protocol lets type checkers recognise a launch such as
+    ``kernel[blocks, threads](*args)`` and resource queries on compiled
+    specialisations.
+    """
 
-    def get_local_mem_per_thread(self) -> dict[tuple[object, ...], int]: ...
+    def __getitem__(self, launch: tuple[int, int]) -> Callable[..., None]:
+        """Configure a launch with the number of blocks and threads per block."""
+        ...
+
+    def get_regs_per_thread(self) -> dict[tuple[object, ...], int]:
+        """Return register counts per thread, keyed by compiled argument signature."""
+        ...
+
+    def get_local_mem_per_thread(self) -> dict[tuple[object, ...], int]:
+        """Return local memory in bytes per thread, keyed by compiled signature."""
+        ...
 
 
 class _DeviceDecorator(Protocol):
+    """Describe the decorator for a function called from GPU code.
+
+    The type checker carries the parameter signature through ``_P`` and the
+    return type through ``_R``.
+    """
+
     def __call__(self, function: Callable[_P, _R], /) -> Callable[_P, _R]: ...
 
 
 class _KernelDecorator(Protocol):
+    """Describe the decorator that turns a Python function into a CUDA kernel."""
+
     def __call__(self, function: Callable[..., None], /) -> CudaKernel: ...
 
 
 class _CudaJit(Protocol):
+    """Describe the two forms of ``cuda.jit`` used by this package.
+
+    With ``device=True``, the decorator produces a function callable from GPU
+    code. With the default ``device=False``, it produces a kernel that Python
+    launches from the host. The overloads use the literal value of ``device``
+    to select the decorator type. The cast keeps Numba's original decorator
+    at runtime.
+
+    ``fastmath`` permits relaxed floating-point optimisations. The kernel
+    form also exposes ``cache`` for Numba's on-disk compilation cache.
+    """
+
     @overload
     def __call__(
         self, *, device: Literal[True], fastmath: bool = False
@@ -51,7 +89,21 @@ cuda_jit = cast(_CudaJit, cuda.jit)
 def device_equation(
     function: CompiledFunction[_P, _R], **device_dependencies: Callable[..., object]
 ) -> Callable[_P, _R]:
-    """Compile an existing scalar routine with its CUDA callees bound explicitly."""
+    """Compile a CPU equation's original Python body for the GPU.
+
+    Parameters
+    ----------
+    function : CompiledFunction
+        Numba CPU dispatcher exposing the original body as ``py_func``.
+    **device_dependencies : callable
+        GPU callables keyed by the global names used in the equation, such as
+        ``cubic_z``. These replace the CPU bindings in a copy of its globals.
+
+    Returns
+    -------
+    callable
+    CUDA device function with the original signature and fast math disabled.
+    """
     equation = function.py_func
     globals_for_device = equation.__globals__ | device_dependencies
     device_source = FunctionType(

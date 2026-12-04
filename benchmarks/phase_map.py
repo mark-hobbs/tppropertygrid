@@ -24,6 +24,7 @@ _UNRESOLVED = 3
 
 
 def _phase_classes(phase_count: Int8Array, phase_identity: Int8Array) -> Int8Array:
+    """Map phase counts and identities to the four plot classes."""
     return np.select(
         [phase_count == 1, phase_count == 2],
         [phase_identity[..., 0], 2],
@@ -32,6 +33,7 @@ def _phase_classes(phase_count: Int8Array, phase_identity: Int8Array) -> Int8Arr
 
 
 def draw(path: Path, image: Path) -> None:
+    """Save the serial Java phase map from a reference archive."""
     with np.load(path) as reference:
         t, p = reference["temperature"], reference["pressure"]
         classes = _phase_classes(reference["phase_count"], reference["phase_identity"])
@@ -76,8 +78,21 @@ def plot_phase_comparison(
 ) -> Figure:
     """Plot Python phase classifications and optionally compare them with Java.
 
-    Set include_java=False for a Python-only plot. Set show_mismatches=False
-    to hide the comparison markers.
+    Parameters
+    ----------
+    pressures, temperatures : int, optional
+        Positive grid lengths along the pressure and temperature axes.
+    java_benchmark : JavaBenchmark, optional
+        Runner for resolutions without a saved Java fixture.
+    include_java : bool, optional
+        Add the Java panel and compare phase classifications.
+    show_mismatches : bool, optional
+        Mark mismatched states on both panels when comparing.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Phase map with temperature in °C and pressure in bar absolute.
     """
     from benchmarks.benchmark import _grid_dimensions
     from tppropertygrid import property_grid

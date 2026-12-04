@@ -24,6 +24,8 @@ PhaseOutputs = tuple[FloatArray, FloatArray]
 
 
 class CpuTiming(TypedDict):
+    """Store a CPU thread count and first-call and warm timings in milliseconds."""
+
     threads: int
     first_call_ms: float
     wall_ms: list[float]
@@ -41,6 +43,7 @@ def reference_branches(
     pure: FloatArray,
     interaction: FloatArray,
 ) -> tuple[FloatArray, FloatArray, Int8Array]:
+    """Return CPU roots, log fugacity and the branch closest to each Java root."""
     roots = np.empty(len(temperature))
     logphi = np.empty_like(composition)
     branches = np.empty(len(temperature), dtype=np.int8)
@@ -57,6 +60,7 @@ def reference_branches(
 
 
 def validate(model: Model, fixture: Path) -> dict[str, int | float | list[int]]:
+    """Check CUDA phases against Java and CPU roots and across launch geometries."""
     ref = load_fixture(fixture)
     active = ref["phase_identity"] >= 0
     temperature = np.broadcast_to(ref["temperature"][..., None], active.shape)[active]
@@ -95,6 +99,7 @@ def validate(model: Model, fixture: Path) -> dict[str, int | float | list[int]]:
 
 
 def gpu_info() -> dict[str, str]:
+    """Query NVIDIA device and driver metadata for the active CUDA device."""
     device_uuid = cuda.get_current_device().uuid
     if isinstance(device_uuid, bytes):
         device_uuid = device_uuid.decode()
@@ -124,6 +129,7 @@ def gpu_info() -> dict[str, str]:
 def mixing_by_temperature(
     temperature_axis: FloatArray, pure: FloatArray, interaction: FloatArray
 ) -> FloatArray:
+    """Build one attraction matrix per temperature for the timing grid."""
     n = pure.shape[0]
     matrices = np.empty((temperature_axis.size, n, n))
     for i, temperature in enumerate(temperature_axis):
@@ -139,6 +145,10 @@ def cpu_phase_grid(
     pure: FloatArray,
     interaction: FloatArray,
 ) -> tuple[FloatArray, FloatArray]:
+    """Evaluate prescribed phases on a square, temperature-major grid.
+
+    Reuse one attraction matrix across each row of pressure points.
+    """
     matrices = mixing_by_temperature(temperature_axis, pure, interaction)
     z = np.empty(temperature.size)
     logphi = np.empty_like(composition)
@@ -163,6 +173,7 @@ def measure_cpu(
     gpu_result: PhaseOutputs,
     repeats: int,
 ) -> dict[str, CpuTiming]:
+    """Time CPU variants and verify their outputs against the CUDA result."""
     args = (temperature, pressure, composition, t, model.pure, model.interaction)
     timings: dict[str, CpuTiming] = {}
     original_threads = get_num_threads()
@@ -196,6 +207,11 @@ def measure(
     model: Model, size: int, repeats: int
 ) -> dict[str, int | float | list[float] | dict[str, CpuTiming]]:
     # The timed batch uses the original feed at independently generated coordinates.
+    """Compare CPU and CUDA phase timings on a square grid at feed composition.
+
+    Record the first CUDA call, repeated synchronous calls with transfers and
+    kernel event timings with device-resident buffers.
+    """
     t = 253.15 + 170 * np.arange(size) / max(1, size - 1)
     p = 1 + 249 * np.arange(size) / max(1, size - 1)
     temperature = np.repeat(t, size)

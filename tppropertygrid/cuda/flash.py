@@ -1,4 +1,8 @@
-"""CUDA TP flash for the dry, 20-component classic PR benchmark."""
+"""Solve the dry, 20-component Peng–Robinson TP flash on CUDA.
+
+Each thread solves one state with private scratch. Device routines write
+vector results into caller-owned buffers.
+"""
 
 import math
 
@@ -15,6 +19,7 @@ COMPONENTS = 20
 
 @cuda_jit(device=True)
 def total(values: FloatArray) -> float:
+    """Sum the fixed-length component vector within the calling thread."""
     result = 0.0
     for i in range(COMPONENTS):
         result += values[i]
@@ -23,6 +28,7 @@ def total(values: FloatArray) -> float:
 
 @cuda_jit(device=True)
 def max_abs(values: FloatArray) -> float:
+    """Return the largest absolute component, or infinity for a non-finite input."""
     largest = 0.0
     for i in range(COMPONENTS):
         value = abs(values[i])
@@ -34,6 +40,7 @@ def max_abs(values: FloatArray) -> float:
 
 @cuda_jit(device=True)
 def max_difference(a: FloatArray, b: FloatArray) -> float:
+    """Return the largest absolute difference between component vectors."""
     largest = 0.0
     for i in range(COMPONENTS):
         largest = max(largest, abs(a[i] - b[i]))
@@ -42,6 +49,7 @@ def max_difference(a: FloatArray, b: FloatArray) -> float:
 
 @cuda_jit(device=True)
 def extrapolation(change: FloatArray, previous: FloatArray) -> float:
+    """Estimate an acceleration factor from successive substitution steps."""
     norm, dot = 0.0, 0.0
     for i in range(COMPONENTS):
         norm += previous[i] * previous[i]
@@ -54,7 +62,11 @@ def extrapolation(change: FloatArray, previous: FloatArray) -> float:
 
 @cuda_jit(device=True)
 def solve_pivoted(jacobian: FloatArray, direction: FloatArray) -> bool:
-    """Solve the small Newton system in the calling thread's private scratch."""
+    """Solve the thread-local Newton system in place with partial pivoting.
+
+    The solution replaces ``direction``. Return False if a pivot is too
+    small or non-finite.
+    """
     for i in range(COMPONENTS):
         pivot = i
         for j in range(i + 1, COMPONENTS):
@@ -80,6 +92,7 @@ def solve_pivoted(jacobian: FloatArray, direction: FloatArray) -> bool:
 
 @cuda_jit(device=True)
 def rachford_rice(feed: FloatArray, k: FloatArray) -> float:
+    """Solve for vapour mole fraction, returning 0 or 1 for an unbracketed split."""
     left, right = 0.0, 0.0
     for i in range(COMPONENTS):
         term = feed[i] * (k[i] - 1)
@@ -120,6 +133,12 @@ def split_residual(
     x: FloatArray,
     residual: FloatArray,
 ) -> tuple[float, float, float]:
+    """Evaluate the material balance and log fugacity residual.
+
+    Write vapour and liquid compositions into ``y`` and ``x``, and the
+    component log fugacity residual into ``residual``. Return the vapour
+    fraction and the vapour and liquid compressibility factors.
+    """
     k = cuda.local.array(COMPONENTS, float64)
     for i in range(COMPONENTS):
         k[i] = math.exp(log_k[i])
@@ -154,6 +173,11 @@ def split_newton(
     trial: FloatArray,
     residual: FloatArray,
 ) -> bool:
+    """Try a damped Newton correction for the split's log K values.
+
+    On success, ``trial`` holds the accepted values. The candidate must
+    retain two phases and reduce the residual by more than half.
+    """
     jacobian = cuda.local.array((COMPONENTS, COMPONENTS), float64)
     direction = cuda.local.array(COMPONENTS, float64)
     for i in range(COMPONENTS):
@@ -191,6 +215,11 @@ def split(
     y: FloatArray,
     x: FloatArray,
 ) -> tuple[float, float, float, int, int]:
+    """Solve two-phase equilibrium from an initial log K vector.
+
+    Write compositions into ``y`` and ``x``. Return the vapour mole fraction,
+    vapour and liquid compressibility factors, iteration count and status.
+    """
     log_k = cuda.local.array(COMPONENTS, float64)
     previous = cuda.local.array(COMPONENTS, float64)
     change = cuda.local.array(COMPONENTS, float64)
@@ -261,6 +290,7 @@ def stability_residual(
     x: FloatArray,
     residual: FloatArray,
 ) -> None:
+    """Write the normalised trial composition and log-mole stability residual."""
     for i in range(COMPONENTS):
         x[i] = math.exp(log_w[i])
     w_total = total(x)
@@ -283,6 +313,11 @@ def stability_newton(
     candidate: FloatArray,
     residual: FloatArray,
 ) -> bool:
+    """Try a damped Newton correction using thread-local scratch.
+
+    Return True when ``candidate`` holds an accepted composition with a
+    smaller residual and a limited change from the current trial.
+    """
     log_w = cuda.local.array(COMPONENTS, float64)
     base = cuda.local.array(COMPONENTS, float64)
     direction = cuda.local.array(COMPONENTS, float64)
@@ -332,6 +367,10 @@ def minimize_tpd(
     direction: FloatArray,
     candidate: FloatArray,
 ) -> tuple[float, int, bool]:
+    """Minimise tangent-plane distance by safeguarded descent.
+
+    Update ``x`` in place and return distance, iteration count and convergence.
+    """
     radius = 1.0
     for iteration in range(1, 6001):
         phase_into(T, P, x, aij, pure, 0, gradient)
@@ -379,6 +418,11 @@ def stability(
     aij: FloatArray,
     pure: FloatArray,
 ) -> tuple[float, int, bool]:
+    """Find a stationary tangent-plane distance from a trial composition.
+
+    Update ``x`` in place and return distance, iteration count and convergence.
+    A negative converged distance indicates instability.
+    """
     previous = cuda.local.array(COMPONENTS, float64)
     change = cuda.local.array(COMPONENTS, float64)
     trial = cuda.local.array(COMPONENTS, float64)
@@ -442,6 +486,7 @@ def store_split(
     roots: FloatArray,
     identity: Int8Array,
 ) -> None:
+    """Write a split to the gas and oil slots in descending Z order."""
     if zv < zl:
         beta, y, x, zv, zl = 1 - beta, x, y, zl, zv
     fraction[0, state], fraction[1, state] = beta, 1 - beta
@@ -465,6 +510,11 @@ def flash_state(
     roots: FloatArray,
     identity: Int8Array,
 ) -> tuple[int, int, int]:
+    """Solve equilibrium and write the active phase slots for one state.
+
+    Try a Wilson K-value seed, then use stability trials as needed. Return
+    the active phase count, total iterations and solver status.
+    """
     potential = cuda.local.array(COMPONENTS, float64)
     z, _, b = phase_into(T, P, feed, aij, pure, 0, potential)
     if not math.isfinite(z):
@@ -539,6 +589,8 @@ def flash_state(
 
 
 def _build_flash_kernel(specification: KernelSpecification) -> CudaKernel:
+    """Build the cached grid kernel for the fixed component count."""
+
     @cuda_jit(fastmath=False, cache=True)
     def flash_kernel(
         T: FloatArray,
@@ -556,6 +608,7 @@ def _build_flash_kernel(specification: KernelSpecification) -> CudaKernel:
         iterations: Int32Array,
         status: Int8Array,
     ) -> None:
+        """Initialise phase slots and flash one state per thread."""
         state = cuda.grid(1)
         if state >= T.size:
             return

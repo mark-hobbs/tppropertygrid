@@ -1,4 +1,9 @@
-"""Peng–Robinson mixture and Soave–Redlich–Kwong reference cubic EOS."""
+"""Evaluate the Peng–Robinson mixture equation of state.
+
+The cubic root selection is shared with the Soave–Redlich–Kwong methane
+reference used by the transport correlations. Pressure is in bar absolute
+and molar volume is scaled in units of 10⁻⁵ m³/mol.
+"""
 
 from collections.abc import Callable
 import math
@@ -46,7 +51,23 @@ CaloricProperties = tuple[
 
 @njit(cache=True)
 def attraction(T: float, pure: FloatArray, interaction: FloatArray) -> FloatArray:
-    """Classic mixing matrices aij and its first two T derivatives."""
+    """Build the classic Peng–Robinson attraction matrices.
+
+    Parameters
+    ----------
+    T : float
+        Temperature in K.
+    pure : ndarray
+        Pure-component parameters in model order.
+    interaction : ndarray
+        Pairwise factors ``1 - k_ij``.
+
+    Returns
+    -------
+    ndarray of shape (3, n, n)
+        Pairwise attraction terms and their first and second temperature
+        derivatives, for ``n`` components.
+    """
     n = len(pure)
     terms = np.empty((3, n))
     for i in range(n):
@@ -76,7 +97,21 @@ def attraction(T: float, pure: FloatArray, interaction: FloatArray) -> FloatArra
 def cubic_extrema(
     c2: float, c1: float, c0: float, minimum: float
 ) -> tuple[float, float]:
-    """Smallest and largest admissible real roots of a monic cubic."""
+    """Find the outer real roots of a monic cubic above a lower bound.
+
+    Parameters
+    ----------
+    c2, c1, c0 : float
+        Coefficients of the quadratic, linear and constant terms.
+    minimum : float
+        Exclusive lower bound for an admissible root.
+
+    Returns
+    -------
+    tuple of float
+        Lower and upper admissible outer roots. Repeat a single admissible
+        root or return two NaNs when no outer root meets the bound.
+    """
     shift = c2 / 3
     p = c1 / 3 - shift * shift
     q = 0.5 * (c0 + shift * (2 * shift * shift - c1))
@@ -99,8 +134,30 @@ def cubic_extrema(
 def cubic_solver(
     extrema: CubicExtrema,
 ) -> Callable[[float, float, float, float, int], float]:
+    """Build a branch selector around a CPU or CUDA cubic root finder.
+
+    Passing the root finder explicitly lets both backends compile the same
+    branch selection logic.
+    """
+
     def solve(Ared: float, Bred: float, d1: float, d2: float, preference: int) -> float:
-        """Branch -1 for liquid, +1 for vapor, 0 for the lowest Gibbs root."""
+        """Return the compressibility factor for the selected cubic EOS root.
+
+        Parameters
+        ----------
+        Ared, Bred : float
+            Dimensionless attraction and covolume parameters.
+        d1, d2 : float
+            Constants in the attraction denominator of the cubic EOS.
+        preference : {-1, 0, 1}
+            Select the liquid root, the lowest Gibbs energy root, or the vapour
+            root, respectively.
+
+        Returns
+        -------
+        float
+            Selected compressibility factor, or NaN if no root is admissible.
+        """
         product = d1 * d2
         delta = d1 + d2
         lo, hi = extrema(
@@ -142,7 +199,26 @@ def phase_into(
     preference: int,
     cross: FloatArray,
 ) -> tuple[float, float, float]:
-    """Write ln(phi) to caller-owned storage. Return the selected Z, a and b."""
+    """Evaluate a prescribed phase using caller-owned component storage.
+
+    Parameters
+    ----------
+    T, P : float
+        Temperature in K and absolute pressure in bar.
+    x : ndarray
+        Phase mole fractions in model order.
+    aij, pure : ndarray
+        Pairwise attraction terms at ``T`` and pure-component parameters.
+    preference : {-1, 0, 1}
+        Select the liquid, lowest Gibbs energy or vapour root, respectively.
+    cross : ndarray
+        Component scratch array overwritten with log fugacity coefficients.
+
+    Returns
+    -------
+    z, a, b : float
+        Compressibility factor, mixture attraction parameter and covolume.
+    """
     n = len(x)
     a, b = 0.0, 0.0
     for i in range(n):
@@ -176,7 +252,12 @@ def phase(
     pure: FloatArray,
     preference: int = 0,
 ) -> tuple[float, FloatArray, float, float]:
-    """Return Z, ln(phi), a and b for a prescribed phase."""
+    """Return Z, log fugacity coefficients and mixture parameters a and b.
+
+    See Also
+    --------
+    phase_into : Input units and branch choices for the caller-owned variant.
+    """
     logphi = np.empty(len(x))
     z, a, b = phase_into(T, P, x, aij, pure, preference, logphi)
     return z, logphi, a, b
@@ -192,7 +273,30 @@ def phase_caloric(
     cp: FloatArray,
     z: float,
 ) -> CaloricProperties:
-    """EOS derivatives, molar h/s/Cp/Cv and corrected phase density."""
+    """Evaluate caloric and volumetric properties at a known phase root.
+
+    Parameters
+    ----------
+    T, P : float
+        Temperature in K and absolute pressure in bar.
+    x : ndarray
+        Phase mole fractions in model order.
+    matrices : ndarray
+        Attraction matrix and its first two temperature derivatives.
+    pure, cp : ndarray
+        Pure-component parameters and ideal-gas heat capacity coefficients.
+    z : float
+        Compressibility factor of the selected phase.
+
+    Returns
+    -------
+    tuple of float
+        In order, scaled molar volume, attraction, covolume, first and second
+        attraction derivatives, pressure derivatives with respect to
+        temperature and scaled volume, molar mass (kg/mol), corrected density
+        (kg/m³), molar enthalpy (J/mol), molar entropy and heat capacities
+        Cp, Cv and ideal-gas Cp (J/(mol K)), and sound speed (m/s).
+    """
     n = len(x)
     a, at, att, b, mass, correction = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     cp0, h0, s0 = 0.0, 0.0, 0.0

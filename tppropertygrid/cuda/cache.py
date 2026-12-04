@@ -18,6 +18,7 @@ def _source_revision() -> str:
     digest = sha256()
 
     def add_sources(directory: Traversable, prefix: str = "") -> None:
+        """Include each Python source path and content digest in the package hash."""
         for entry in sorted(directory.iterdir(), key=lambda path: path.name):
             path = prefix + entry.name
             if entry.is_dir():
@@ -36,16 +37,17 @@ _SOURCE_REVISION = _source_revision()
 
 
 def kernel_specification(count: int) -> KernelSpecification:
-    """Return the fixed kernel dimension and source hash as a tuple.
+    """Return the dimension and source hash captured by a kernel factory.
 
-    ``count`` is the dimension the kernel reads as ``specification[0]``. It is
-    the number of fluid components (20) for the flash, temperature and
-    phase-property kernels, or the number of output properties (7) for the
-    mixture kernel. The flash and mixture kernels also receive a ``count``
-    array at launch that stores the number of phases at each state.
+    Parameters
+    ----------
+    count : int
+        Fixed component count for flash, temperature and phase properties,
+        or output property count for mixture assembly.
 
-    The source hash is the second tuple element. Capturing the tuple makes
-    the hash part of Numba's cache key, even though the kernel only reads the
-    dimension.
+    Returns
+    -------
+    tuple of int and str
+        Dimension followed by the package source hash used in the cache key.
     """
     return count, _SOURCE_REVISION

@@ -23,17 +23,23 @@ from tppropertygrid.eos import attraction, phase
 
 
 class SolverFailure(TypedDict):
+    """Record the batch index and status of a failed solve."""
+
     index: list[int]
     status: int
 
 
 class CpuComparison(ComparisonReport, total=False):
+    """Extend the grid comparison with auxiliary diagnostics and pass status."""
+
     cuda_solver_failures: int
     auxiliary_mismatches: dict[str, int]
     passed: bool
 
 
 class ValidationReport(ComparisonReport, total=False):
+    """Record Java acceptance, physical residuals and optional CPU comparison."""
+
     solver_failures: list[SolverFailure]
     computed_partial_checksum: float
     max_feed_balance_residual: float
@@ -55,6 +61,7 @@ def _maximum_fugacity_residual(
     pure: FloatArray,
     interaction: FloatArray,
 ) -> float:
+    """Find the largest component log fugacity mismatch across two-phase states."""
     maximum = 0.0
     for i in range(len(temperatures)):
         t, p = temperatures[i], pressures[i]
@@ -75,6 +82,7 @@ def _gibbs_reduction(
     T: float, P: float, composition: FloatArray, beta: FloatArray, model: Model
 ) -> float:
     # Normalize by RT and compare at the same conserved feed and T/P.
+    """Return the reduction in Gibbs energy from feed to split, divided by RT."""
     matrix = attraction(T, model.pure, model.interaction)[0]
     _, feed_phi, *_ = phase(T, P, model.feed, matrix, model.pure, 0)
     mixture = np.sum(model.feed * (np.log(model.feed) + feed_phi))
@@ -88,6 +96,24 @@ def _gibbs_reduction(
 def validate(
     path: Path, backend: str, figure: Path | None = None, *, compare_cpu: bool = False
 ) -> ValidationReport:
+    """Check a Python backend against a Java grid fixture.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Reference fixture supplying grid coordinates and expected results.
+    backend : {'cpu', 'parallel', 'cuda'}
+        Python backend to evaluate.
+    figure : pathlib.Path, optional
+        Destination for a comparison plot.
+    compare_cpu : bool, optional
+        Also run and compare against the compiled parallel CPU backend.
+
+    Returns
+    -------
+    ValidationReport
+        Grid differences, solver failures, physical residuals and acceptance.
+    """
     model = load_model()
     reference = load_fixture(path)
     result = evaluate_tp_batch(

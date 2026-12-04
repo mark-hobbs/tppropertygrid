@@ -22,7 +22,13 @@ __all__ = [
 
 
 class PropertyGrid:
-    """Evaluate a rectangular benchmark grid with a configured TP operation."""
+    """Evaluate a rectangular benchmark grid with a configured TP operation.
+
+    Parameters
+    ----------
+    operations : ThermodynamicOperations
+        Operation whose fluid and backend will evaluate the grid.
+    """
 
     def __init__(self, operations: ThermodynamicOperations) -> None:
         self.operations = operations
@@ -61,7 +67,23 @@ class PropertyGrid:
         *,
         diagnostics: bool = False,
     ) -> float | BatchResult:
-        """Return the Java-order checksum or the table indexed by temperature, then pressure."""
+        """Evaluate a uniform grid and store the new state on the configured fluid.
+
+        Parameters
+        ----------
+        pressures, temperatures : int, optional
+            Grid lengths over 1–250 bar absolute and 253.15–423.15 K,
+            respectively. Non-positive lengths yield an empty axis. A single
+            point uses the lower endpoint.
+        diagnostics : bool, optional
+            Request the full property and phase arrays.
+
+        Returns
+        -------
+        float or BatchResult
+            Java-order checksum by default, or results indexed by temperature
+            and then pressure when diagnostics are requested.
+        """
         pressures, temperatures = max(0, operator.index(pressures)), max(
             0, operator.index(temperatures)
         )
@@ -114,7 +136,26 @@ def property_grid(
     diagnostics: bool = False,
     backend: str = "cpu",
 ) -> float | BatchResult:
-    """Evaluate the benchmark grid using the bundled model."""
+    """Evaluate the benchmark grid using the bundled model.
+
+    Parameters
+    ----------
+    pressures, temperatures : int, optional
+        Grid lengths along the pressure and temperature axes, respectively.
+    diagnostics : bool, optional
+    Return property and phase arrays when true.
+    backend : {'cpu', 'parallel', 'cuda'}, optional
+        Serial CPU, threaded CPU or CUDA execution.
+
+    Returns
+    -------
+    float or BatchResult
+        Java-order checksum or a table indexed by temperature then pressure.
+
+    See Also
+    --------
+    PropertyGrid.evaluate : Grid bounds, indexing and endpoint behaviour.
+    """
     operations = ThermodynamicOperations(SystemPrEos(load_model()), backend=backend)
     return PropertyGrid(operations).evaluate(
         pressures, temperatures, diagnostics=diagnostics

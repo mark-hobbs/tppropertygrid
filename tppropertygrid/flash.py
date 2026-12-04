@@ -1,4 +1,8 @@
-"""Stability trials and a safeguarded two-phase TP flash for dry classic PR."""
+"""Solve phase equilibrium at fixed temperature and pressure on the CPU.
+
+Try a Wilson-seeded split first. Tangent-plane distance trials supply
+additional seeds or establish single-phase stability.
+"""
 
 import math
 
@@ -16,7 +20,10 @@ FlashResult = tuple[int, FloatArray, FloatArray, FloatArray, Int8Array, int, int
 
 @njit(cache=True)
 def rachford_rice(feed: FloatArray, k: FloatArray) -> float:
-    """Solve for vapor fraction, returning an endpoint when no split is bracketed."""
+    """Solve the material balance for the vapour mole fraction.
+
+    An unbracketed split returns the liquid endpoint (0) or vapour endpoint (1).
+    """
     delta = k - 1
     if np.sum(feed * delta) <= 0:
         return 0.0
@@ -48,7 +55,19 @@ def stability(
     pure: FloatArray,
     preference: int,
 ) -> tuple[float, FloatArray, int, bool]:
-    """Minimize tangent-plane distance by successive substitution."""
+    """Find a stationary tangent-plane distance from a trial composition.
+
+    Returns
+    -------
+    distance : float
+        Dimensionless distance. A negative converged value indicates instability.
+    composition : ndarray
+        Normalised trial composition at termination.
+    iterations : int
+        Total substitution and descent iterations.
+    converged : bool
+        Whether the trial met a convergence criterion.
+    """
     x = guess / np.sum(guess)
     previous = np.zeros(len(x))
     for iteration in range(1, 501):
@@ -93,7 +112,11 @@ def minimize_tpd(
     aij: FloatArray,
     pure: FloatArray,
 ) -> tuple[float, FloatArray, int, bool]:
-    """Safeguarded descent of TPD when successive substitution stalls."""
+    """Use safeguarded descent when the stability substitution stalls.
+
+    The line search keeps the composition positive and accepts steps that
+    decrease the tangent-plane distance.
+    """
     radius = 1.0
     for iteration in range(1, 6001):
         _, logphi, _, _ = phase(T, P, x, aij, pure, 0)
@@ -134,6 +157,7 @@ def stability_residual(
     pure: FloatArray,
     preference: int,
 ) -> FloatArray:
+    """Evaluate the stability equation in log unnormalised mole amounts."""
     w = np.exp(log_w)
     _, logphi, _, _ = phase(T, P, w / np.sum(w), aij, pure, preference)
     return potential - logphi - log_w
@@ -150,6 +174,11 @@ def stability_newton(
     preference: int,
     error: float,
 ) -> tuple[bool, FloatArray]:
+    """Try a damped Newton correction for a stability trial.
+
+    Return whether the correction was accepted and the resulting composition.
+    Acceptance requires a smaller residual and a limited change in composition.
+    """
     n = len(x)
     log_w = np.log(x)
     base = stability_residual(T, P, log_w, potential, aij, pure, preference)
@@ -178,6 +207,7 @@ def stability_newton(
 
 @njit(cache=True)
 def extrapolation(change: FloatArray, previous: FloatArray) -> float:
+    """Estimate an acceleration factor from successive substitution steps."""
     norm = np.sum(previous * previous)
     if norm == 0:
         return 1.0
@@ -194,6 +224,14 @@ def split_residual(
     aij: FloatArray,
     pure: FloatArray,
 ) -> tuple[float, FloatArray, FloatArray, float, float, FloatArray]:
+    """Evaluate the material-balance split and log fugacity residual.
+
+    Returns
+    -------
+    tuple
+        Vapour mole fraction, vapour and liquid compositions, their respective
+        compressibility factors and the component residual ``ln(phi_l/phi_v) - ln(K)``.
+    """
     k = np.exp(log_k)
     beta = rachford_rice(feed, k)
     x = feed / (1 + beta * (k - 1))
@@ -216,6 +254,7 @@ def split_newton(
     change: FloatArray,
     error: float,
 ) -> tuple[bool, FloatArray]:
+    """Try a damped Newton step and return acceptance and updated log K values."""
     n = len(feed)
     jacobian = np.empty((n, n))
     for i in range(n):
@@ -243,7 +282,14 @@ def split(
     aij: FloatArray,
     pure: FloatArray,
 ) -> tuple[float, FloatArray, FloatArray, float, float, int, int]:
-    """Solve phase equilibrium using in-bounds Rachford–Rice updates."""
+    """Solve two-phase equilibrium from an initial set of log K values.
+
+    Returns
+    -------
+    tuple
+        Vapour mole fraction, vapour and liquid compositions, their respective
+        compressibility factors, iteration count and solver status.
+    """
     previous = np.zeros(len(feed))
     for iteration in range(1, 801):
         beta, y, x, zv, zl, change = split_residual(T, P, feed, log_k, aij, pure)
@@ -281,6 +327,7 @@ def split(
 
 @njit(cache=True)
 def phase_type(T: float, P: float, z: float, x: FloatArray, pure: FloatArray) -> int:
+    """Label a phase as gas if its EOS volume exceeds 1.75 times its covolume."""
     return GAS if z * R * T / P > 1.75 * np.sum(x * pure[:, B]) else OIL
 
 
@@ -288,7 +335,24 @@ def phase_type(T: float, P: float, z: float, x: FloatArray, pure: FloatArray) ->
 def flash(
     T: float, P: float, feed: FloatArray, aij: FloatArray, pure: FloatArray
 ) -> FlashResult:
-    """Return phase fractions, compositions, Z, identities, iteration count and status."""
+    """Solve the equilibrium of one dry classic Peng–Robinson state.
+
+    Parameters
+    ----------
+    T, P : float
+        Temperature in K and absolute pressure in bar.
+    feed : ndarray
+        Normalised feed mole fractions.
+    aij, pure : ndarray
+        Pairwise attraction terms at ``T`` and pure-component parameters.
+
+    Returns
+    -------
+    tuple
+        Active phase count, fractions, compositions, compressibility factors,
+        phase identities, total iterations and solver status. Phase arrays have
+        two slots, with identities -1 for inactive slots.
+    """
     log_k = np.log(pure[:, PC] / P) + 5.373 * (1 + pure[:, OMEGA]) * (
         1 - pure[:, TC] / T
     )
@@ -355,6 +419,7 @@ def finish_split(
     beta: float, y: FloatArray, x: FloatArray, zv: float, zl: float, iterations: int
 ) -> FlashResult:
     # NeqSim orders phases from lowest to highest density, with gas ahead of oil.
+    """Pack a converged split into gas and oil slots in descending Z order."""
     if zv < zl:
         beta, y, x, zv, zl = 1 - beta, x, y, zl, zv
     fractions = np.array([beta, 1 - beta])

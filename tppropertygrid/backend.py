@@ -10,11 +10,26 @@ from .results import FlashedStates
 
 
 class FlashBackend(Protocol):
+    """Define the equilibrium stage shared by the CPU and CUDA backends."""
+
     def flash(
         self,
         model: Model,
         temperature: NDArray[np.float64],
         pressure: NDArray[np.float64],
     ) -> FlashedStates:
-        """Solve equilibrium for same-shaped temperature (K) and pressure (bara) arrays."""
+        """Solve equilibrium for a batch of temperature–pressure states.
+
+        Parameters
+        ----------
+        model : Model
+            Fluid composition and model parameters.
+        temperature, pressure : ndarray
+            Same-shaped arrays in K and bar absolute, respectively.
+
+        Returns
+        -------
+        FlashedStates
+            Equilibrium data with deferred property evaluation.
+        """
         ...

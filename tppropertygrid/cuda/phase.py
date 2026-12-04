@@ -23,6 +23,11 @@ def phase_kernel(
     roots: FloatArray,
     logphi: FloatArray,
 ) -> None:
+    """Write Z and log fugacity coefficients with one thread per supplied phase.
+
+    Composition and fugacity buffers have shape (components, states), so
+    adjacent threads access adjacent states for each component.
+    """
     state = cuda.grid(1)
     if state >= temperature.size:
         return
@@ -69,7 +74,37 @@ def evaluate_phases_cuda(
     *,
     threads: int = 128,
 ) -> tuple[FloatArray, FloatArray]:
-    """Return Z and ln(phi) for private prescribed phases. Composition has shape (states, components)."""
+    """Evaluate the Peng–Robinson EOS for prescribed phase compositions.
+
+    Parameters
+    ----------
+    model : Model
+        Fluid parameters in composition order.
+    temperature, pressure : array_like
+        Positive, finite coordinates in K and bar absolute.
+    composition : array_like
+        Normalised mole fractions with the broadcast state shape followed
+        by a component axis.
+    preference : array_like, optional
+        Root preference, broadcast with temperature and pressure. Use -1
+        for liquid, 0 for lowest Gibbs energy and 1 for vapour.
+    threads : int, optional
+        Threads per CUDA block, from 1 to 1024.
+
+    Returns
+    -------
+    z : ndarray
+        Compressibility factors in the broadcast state shape.
+    logphi : ndarray
+        Log fugacity coefficients in the composition shape.
+
+    Raises
+    ------
+    RuntimeError
+        If CUDA is unavailable.
+    ValueError
+        If coordinates, compositions, root preferences or thread count are invalid.
+    """
     if not cuda.is_available():
         raise RuntimeError(
             "The prescribed-composition kernel requires an accessible CUDA device"

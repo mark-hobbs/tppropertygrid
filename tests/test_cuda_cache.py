@@ -1,3 +1,5 @@
+"""Tests for CUDA kernel cache invalidation when package sources change."""
+
 from pathlib import Path
 
 import pytest
@@ -8,6 +10,8 @@ from tppropertygrid.cuda import cache
 def test_source_revision_includes_shared_and_cuda_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Check that edits in either source tree change the cache key."""
+
     def package_files(package: str) -> Path:
         assert package == "tppropertygrid"
         return tmp_path

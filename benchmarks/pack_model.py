@@ -13,6 +13,7 @@ NEQSIM_VERSION = "3.30.0"
 
 
 def scalar(value: str) -> str | int | float | bool:
+    """Parse a Java export field as a Boolean, integer, float or string."""
     if value in ("true", "false"):
         return value == "true"
     for convert in (int, float):
@@ -24,6 +25,7 @@ def scalar(value: str) -> str | int | float | bool:
 
 
 def pack(directory: Path, jar: Path) -> dict[str, object]:
+    """Validate the Java export and assemble the model pack with JAR and data hashes."""
     with (directory / "components.tsv").open() as file:
         *components, methane = [
             {key: scalar(value) for key, value in row.items()}

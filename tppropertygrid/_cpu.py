@@ -23,6 +23,14 @@ PropertyBatch = tuple[
 
 
 class CpuBackend:
+    """Run the TP solver with serial or threaded Numba dispatchers.
+
+    Parameters
+    ----------
+    parallel : bool, optional
+        Use Numba threads across independent states if true.
+    """
+
     def __init__(self, *, parallel: bool = False) -> None:
         self._flash = _parallel_flash if parallel else _serial_flash
         self._properties = _parallel_properties if parallel else _serial_properties
@@ -33,6 +41,11 @@ class CpuBackend:
         temperature: NDArray[np.float64],
         pressure: NDArray[np.float64],
     ) -> FlashedStates:
+        """Solve the batch and retain its equilibrium for property evaluation.
+
+        Prepare attraction matrices once per distinct temperature. Property
+        evaluation starts on demand and is cached for subsequent reads.
+        """
         t_flat, p_flat = temperature.ravel(), pressure.ravel()
         temperatures, inverse = np.unique(t_flat, return_inverse=True)
         matrices = _temperature_terms(temperatures, model.pure, model.interaction)
@@ -43,6 +56,7 @@ class CpuBackend:
         properties: PropertyBatch | None = None
 
         def init_properties(*, diagnostics: bool) -> PropertyArrays:
+            """Cache mixture properties and return the requested arrays."""
             nonlocal properties
             if properties is None:
                 properties = self._properties(
@@ -79,6 +93,7 @@ class CpuBackend:
 
 @njit(cache=True)
 def contribution(values: FloatArray, count: int) -> float:
+    """Apply the Java benchmark weights and add the active phase count."""
     total: float = (
         0.001 * values[0]
         + 0.001 * values[1]
@@ -106,6 +121,19 @@ def evaluate_properties(
     diffusion: FloatArray,
     phase_data: PhaseData,
 ) -> tuple[FloatArray, int, FloatArray, FloatArray, FloatArray]:
+    """Assemble mixture properties for one solved state.
+
+    Use corrected volume fractions for density and mole fractions for the
+    remaining aggregation. Convert molar enthalpy, entropy and heat capacity
+    to the benchmark's mass-specific units.
+
+    Returns
+    -------
+    tuple
+        Seven mixture properties in benchmark column order, status and
+        per-slot arrays for kinematic viscosity, diffusion sum and surface
+        tension storage.
+    """
     count, beta, x, z, identities, status = phase_data
     result = np.full(7, np.nan)
     kinematic = np.full(2, np.nan)
@@ -166,6 +194,7 @@ def _flash_batch(
     feed: FloatArray,
     pure: FloatArray,
 ) -> EquilibriumArrays:
+    """Solve flattened states using each state's indexed attraction matrix."""
     size = T.size
     counts = np.empty(size, dtype=np.int8)
     beta = np.empty((size, 2))
@@ -195,6 +224,7 @@ def _properties_batch(
     correlations: FloatArray,
     diffusion: FloatArray,
 ) -> PropertyBatch:
+    """Evaluate properties and checksum contributions for flattened equilibria."""
     size = T.size
     counts, beta, x, z, labels, _, flash_status = equilibrium
     values = np.empty((size, 7))
@@ -238,6 +268,7 @@ _parallel_properties = njit(parallel=True)(_properties_batch)
 def _temperature_terms(
     temperatures: FloatArray, pure: FloatArray, interaction: FloatArray
 ) -> FloatArray:
+    """Build attraction matrices and their derivatives for each unique temperature."""
     n = pure.shape[0]
     matrices = np.empty((len(temperatures), 3, n, n))
     for i in range(len(temperatures)):

@@ -1,3 +1,5 @@
+"""CPU grid, fluid lifecycle and thermodynamic acceptance tests."""
+
 import gzip
 from pathlib import Path
 
@@ -23,6 +25,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
 
 @pytest.fixture(scope="module")
 def model() -> Model:
+    """Load the bundled model once for the test module."""
     return load_model()
 
 
@@ -30,6 +33,7 @@ def model() -> Model:
     "temperatures,pressures", [(1, 1), (1, 5), (5, 1), (3, 7), (0, 5), (5, 0), (5, 5)]
 )
 def test_grid_against_java(temperatures: int, pressures: int) -> None:
+    """Check grid properties, phases and checksums against Java fixtures."""
     table = property_grid(pressures, temperatures, diagnostics=True)
     assert table.properties.shape == (temperatures, pressures, 7)
     assert np.all(table.status == 0)
@@ -42,6 +46,7 @@ def test_grid_against_java(temperatures: int, pressures: int) -> None:
 
 
 def test_off_grid_and_parallel(model: Model) -> None:
+    """Compare off-grid results across CPU backends and against Java."""
     with np.load(FIXTURES / "off-grid.npz") as reference:
         first = evaluate_tp_batch(
             model, reference["temperature"], reference["pressure"]
@@ -57,6 +62,7 @@ def test_off_grid_and_parallel(model: Model) -> None:
 
 
 def test_state_validation(model: Model) -> None:
+    """Check invalid coordinates, backend selection and empty grid handling."""
     with pytest.raises(ValueError, match="positive finite"):
         evaluate_tp_batch(model, 300.0, 0.0)
     with pytest.raises(ValueError, match="Unknown batch backend"):
@@ -65,6 +71,7 @@ def test_state_validation(model: Model) -> None:
 
 
 def test_object_api_and_phase_views(model: Model) -> None:
+    """Check the object API and phase access for scalar and indexed results."""
     operations = ThermodynamicOperations(SystemPrEos(model))
     grid = PropertyGrid(operations)
     table = grid.evaluate(pressures=1, temperatures=1, diagnostics=True)
@@ -94,6 +101,7 @@ def test_object_api_and_phase_views(model: Model) -> None:
 
 
 def test_java_fluid_lifecycle(model: Model) -> None:
+    """Check equilibrium and property access before and after state changes."""
     fluid = SystemPrEos(model)
     operations = ThermodynamicOperations(fluid)
     fluid.set_temperature(253.15)
@@ -142,6 +150,7 @@ def test_java_fluid_lifecycle(model: Model) -> None:
 
 
 def test_cubic_nearly_coincident_roots() -> None:
+    """Check root selection when the cubic has two nearby real roots."""
     roots = np.array([0.24999, 0.25001, 0.7])
     a, b, c = np.poly(roots)[1:]
     lo, hi = cubic_extrema(a, b, c, 0.1)
@@ -152,6 +161,7 @@ def test_cubic_nearly_coincident_roots() -> None:
 
 
 def test_phase_properties_and_diffusion(model: Model) -> None:
+    """Check phase thermodynamics and transport against exported Java values."""
     with (
         np.load(FIXTURES / "5x5.npz") as ref,
         gzip.open(FIXTURES / "5x5-serial-phases.tsv.gz", "rt") as stream,
@@ -219,6 +229,7 @@ def test_phase_properties_and_diffusion(model: Model) -> None:
 
 
 def test_material_balance_and_fugacity(model: Model) -> None:
+    """Check feed conservation and fugacity equality across active splits."""
     result = property_grid(5, 5, diagnostics=True)
     x = np.nan_to_num(result.composition)
     np.testing.assert_allclose(result.beta.sum(axis=-1), 1, atol=2e-15, rtol=0)

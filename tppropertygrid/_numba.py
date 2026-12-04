@@ -10,17 +10,29 @@ _R = TypeVar("_R", covariant=True)
 
 
 class CompiledFunction(Protocol[_P, _R]):
+    """Describe a callable CPU dispatcher with access to its original Python body."""
+
     @property
-    def py_func(self) -> Callable[_P, _R]: ...
+    def py_func(self) -> Callable[_P, _R]:
+        """Expose the uncompiled function for reuse by the CUDA backend."""
+        ...
 
     def __call__(self, *args: _P.args, **kwargs: _P.kwargs) -> _R: ...
 
 
 class _JitDecorator(Protocol):
+    """Describe a configured CPU decorator that preserves the function signature."""
+
     def __call__(self, function: Callable[_P, _R], /) -> CompiledFunction[_P, _R]: ...
 
 
 class _Jit(Protocol):
+    """Describe the direct and configured forms of Numba's ``njit``.
+
+    The cast gives type checkers the dispatched signature and the ``py_func``
+    attribute. Numba still supplies the decorator at runtime.
+    """
+
     @overload
     def __call__(self, function: Callable[_P, _R], /) -> CompiledFunction[_P, _R]: ...
 

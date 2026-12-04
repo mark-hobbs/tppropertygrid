@@ -57,11 +57,23 @@ PhaseReader = Callable[[], PhaseArrays]
 
 
 class PropertyReader(Protocol):
+    """Describe the callback that evaluates and reads properties."""
+
     def __call__(self, *, diagnostics: bool) -> PropertyArrays: ...
 
 
 class FlashedStates:
-    """Hold equilibrium and finish properties on the backend that ran the flash."""
+    """Hold equilibrium and defer property evaluation to the original backend.
+
+    Parameters
+    ----------
+    temperature, pressure : ndarray
+        Broadcast temperature (K) and absolute pressure (bar) arrays.
+    read_phases : callable
+        Read flattened phase data into host arrays.
+    init_properties : callable
+        Evaluate properties and read checksum or diagnostic arrays.
+    """
 
     def __init__(
         self,
@@ -77,13 +89,16 @@ class FlashedStates:
 
     @cached_property
     def phases(self) -> PhaseArrays:
+        """Cache phase counts, fractions, compositions, roots and identities."""
         return self._read_phases()
 
     @property
     def phase_count(self) -> Int8Array:
+        """Return phase counts in the original batch shape."""
         return self.phases[0].reshape(self.temperature.shape)
 
     def phase_at(self, slot: int) -> PhaseState:
+        """Return an active phase by zero-based slot for a scalar state."""
         if self.temperature.ndim:
             raise ValueError("Use a scalar temperature and pressure for get_phase")
         count, beta, composition, z, identity = self.phases
@@ -103,6 +118,7 @@ class FlashedStates:
     def init_properties(self, *, checksum_only: bool) -> float | BatchResult: ...
 
     def init_properties(self, *, checksum_only: bool) -> float | BatchResult:
+        """Finish properties and return a checked checksum or reshaped diagnostics."""
         arrays = self._init_properties(diagnostics=not checksum_only)
         if checksum_only:
             contributions, status = cast(ChecksumArrays, arrays)
@@ -119,6 +135,30 @@ class FlashedStates:
 
 @dataclass(frozen=True)
 class BatchResult:
+    """Properties and equilibrium diagnostics indexed by input state.
+
+    Attributes
+    ----------
+    temperature, pressure : ndarray
+        Coordinates in K and bar absolute, with the broadcast input shape.
+    properties : ndarray
+        Seven trailing columns for density (kg/m³), enthalpy (kJ/kg), entropy
+        and heat capacity at constant pressure (kJ/(kg K)), viscosity (cP),
+        thermal conductivity (W/(m K)) and speed of sound (m/s).
+    phase_count, iterations, status : ndarray
+        Active phases, solver iterations and status per state. Status zero
+        denotes success.
+    beta, composition, z, phase_identity : ndarray
+        Phase mole fractions, component mole fractions, compressibility factors
+        and identities. The phase axis has two slots, with identities 0 for gas,
+        1 for oil and -1 for inactive. Composition adds a final component axis.
+    kinematic_viscosity, diffusion_sum, surface_tension_storage : ndarray
+        Per-slot kinematic viscosity (m²/s), sum of diffusion coefficients
+        (m²/s) and surface-tension storage initialised to zero for active slots.
+    contributions : ndarray
+        Per-state terms of the benchmark checksum.
+    """
+
     temperature: FloatArray
     pressure: FloatArray
     properties: FloatArray
@@ -138,6 +178,7 @@ class BatchResult:
     def _from_flat_arrays(
         cls, temperature: FloatArray, pressure: FloatArray, arrays: DiagnosticArrays
     ) -> BatchResult:
+        """Restore the broadcast shape while retaining trailing field and phase axes."""
         shape = temperature.shape
         reshaped = cast(
             DiagnosticArrays,
@@ -146,7 +187,18 @@ class BatchResult:
         return cls(temperature, pressure, *reshaped)
 
     def phases_at(self, *index: SupportsIndex) -> tuple[PhaseState, ...]:
-        """Return the active phases at a single batch index, in slot order."""
+        """Return the active phases at one batch index, in slot order.
+
+        Parameters
+        ----------
+        *index : int
+            One index per batch dimension. Omit for a scalar state.
+
+        Returns
+        -------
+        tuple of PhaseState
+            Active phase views with read-only compositions.
+        """
         if len(index) != self.phase_count.ndim:
             raise IndexError(
                 f"Expected {self.phase_count.ndim} indices for a single TP state"
@@ -167,7 +219,13 @@ class BatchResult:
 
     @property
     def checksum(self) -> float:
-        """Sum contributions as binary64 in canonical temperature–pressure order."""
+        """Sum contributions in row-major order using binary64 arithmetic.
+
+        Raises
+        ------
+        ValueError
+            If a state failed, with its index, coordinates and solver status.
+        """
         return _checked_checksum(
             self.temperature, self.pressure, self.status, self.contributions
         )
@@ -176,6 +234,7 @@ class BatchResult:
 def _phase_view(
     beta: np.float64, composition: FloatArray, z: np.float64, identity: np.int8
 ) -> PhaseState:
+    """Build a labelled phase view and mark its composition read-only."""
     composition.flags.writeable = False
     return PhaseState(_PHASE_LABELS[int(identity)], float(beta), composition, float(z))
 
@@ -186,6 +245,7 @@ def _checked_checksum(
     status: Int8Array,
     contributions: FloatArray,
 ) -> float:
+    """Report the first failed state before summing contributions in row-major order."""
     failed = np.flatnonzero(status)
     if failed.size:
         index = np.unravel_index(failed[0], status.shape)
@@ -198,6 +258,7 @@ def _checked_checksum(
 
 @njit(cache=True)
 def ordered_sum(contributions: FloatArray) -> float:
+    """Accumulate a flat contribution array sequentially in Java benchmark order."""
     total = 0.0
     for value in contributions:
         total += value

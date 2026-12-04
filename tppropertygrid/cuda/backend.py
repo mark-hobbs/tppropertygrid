@@ -24,12 +24,15 @@ CudaTimings = dict[str, float]
 
 
 class CudaBackend:
+    """Run independent TP flashes on CUDA and defer host readback until needed."""
+
     def flash(
         self,
         model: Model,
         temperature: NDArray[np.float64],
         pressure: NDArray[np.float64],
     ) -> FlashedStates:
+        """Launch equilibrium calculations for same-shaped K and bar absolute arrays."""
         read_phases, init_properties = _flash_cuda(
             temperature.ravel(), pressure.ravel(), model
         )
@@ -81,7 +84,27 @@ def run_cuda(
     threads: int = 64,
     timings: CudaTimings | None = None,
 ) -> PropertyArrays:
-    """Return host arrays or just the contribution/status vectors for a checksum call."""
+    """Run the CUDA grid and copy results back to the host.
+
+    Parameters
+    ----------
+    t, p : ndarray
+        Flat, aligned arrays of temperatures in K and absolute pressures in bar.
+    model : Model
+        Classic Peng–Robinson model with 20 components.
+    diagnostics : bool
+        Read all property and phase arrays when true.
+    threads : int, optional
+        CUDA threads per block.
+    timings : dict, optional
+        Collect CUDA event intervals in milliseconds and transfer and buffer
+        sizes in bytes.
+
+    Returns
+    -------
+    tuple of ndarray
+        Full diagnostics or per-state contributions and status codes.
+    """
     _, init_properties = _flash_cuda(t, p, model, threads=threads, timings=timings)
     return init_properties(diagnostics=diagnostics)
 
@@ -94,6 +117,11 @@ def _flash_cuda(
     threads: int = 64,
     timings: CudaTimings | None = None,
 ) -> tuple[PhaseReader, PropertyReader]:
+    """Launch temperature preparation and flash, keeping the results on device.
+
+    Return callbacks for reading equilibrium and evaluating properties on demand.
+    An empty batch supplies empty host arrays without launching CUDA work.
+    """
     if model.feed.size != COMPONENTS:
         raise ValueError(
             f"The CUDA grid requires a {COMPONENTS}-component classic PR model"
@@ -107,6 +135,7 @@ def _flash_cuda(
         phases = count, z.copy(), np.empty((0, 2, COMPONENTS)), z, labels
 
         def init_empty_properties(*, diagnostics: bool) -> PropertyArrays:
+            """Return empty host arrays in the requested result layout."""
             if diagnostics:
                 return (
                     np.empty((0, 7)),
@@ -125,11 +154,13 @@ def _flash_cuda(
         raise RuntimeError("The CUDA TP grid requires an accessible CUDA device")
 
     def blocks(work: int) -> int:
+        """Round a work-item count up to whole thread blocks."""
         return (work + threads - 1) // threads
 
     events = []
 
     def record() -> None:
+        """Record a CUDA event when stage timing is enabled."""
         if timings is not None:
             event = cuda.event()
             event.record()
@@ -197,6 +228,7 @@ def _flash_cuda(
     record()
 
     def read_phases() -> PhaseArrays:
+        """Copy phase data to the host with the state axis first."""
         return (
             count.copy_to_host(),
             fraction.copy_to_host().T,
@@ -208,6 +240,7 @@ def _flash_cuda(
     properties_ready = False
 
     def init_properties(*, diagnostics: bool) -> PropertyArrays:
+        """Launch properties once and copy the requested result arrays to the host."""
         nonlocal properties_ready
         if not properties_ready:
             properties_kernel[blocks(2 * size), threads](

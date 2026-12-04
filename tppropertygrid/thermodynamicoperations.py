@@ -15,7 +15,15 @@ _UNSET = object()
 
 
 class ThermodynamicOperations:
-    """Evaluate TP batches for a configured system on the selected backend."""
+    """Run temperature–pressure calculations for a configured fluid.
+
+    Parameters
+    ----------
+    system : SystemPrEos
+        Fluid supplying the model and current state.
+    backend : {'cpu', 'parallel', 'cuda'}, optional
+        Serial CPU, threaded CPU or CUDA execution.
+    """
 
     def __init__(self, system: SystemPrEos, *, backend: str = "cpu") -> None:
         self.system = system
@@ -54,10 +62,23 @@ class ThermodynamicOperations:
         *,
         checksum_only: bool = False,
     ) -> BatchResult | float | None:
-        """Find phase equilibrium at the fluid's current temperature and pressure.
+        """Solve equilibrium for the current fluid or for supplied coordinates.
 
-        Calling with explicit T and P also initialises and returns properties, or
-        their checksum with `checksum_only=True`, independently of the fluid's state.
+        Parameters
+        ----------
+        t_k, p_bar : array_like, optional
+            Temperature in K and absolute pressure in bar. Supply both to
+            evaluate independently of the fluid state, or omit both to store
+            equilibrium on the fluid.
+        checksum_only : bool, optional
+            Return the checksum for an explicitly supplied state or batch. For the
+            current fluid, set this option on ``SystemPrEos.init_properties``.
+
+        Returns
+        -------
+        BatchResult, float or None
+            Properties or the checksum for explicit coordinates. With no
+            coordinates, the method stores equilibrium and returns ``None``.
         """
         if t_k is _UNSET and p_bar is _UNSET:
             if checksum_only:
@@ -75,6 +96,7 @@ class ThermodynamicOperations:
     def _evaluate(
         self, t_k: ArrayLike, p_bar: ArrayLike, *, checksum_only: bool = False
     ) -> BatchResult | float:
+        """Validate and broadcast explicit coordinates before evaluating them."""
         temperature, pressure = np.broadcast_arrays(
             np.asarray(t_k, dtype=np.float64),
             np.asarray(p_bar, dtype=np.float64),
@@ -85,14 +107,42 @@ class ThermodynamicOperations:
         return equilibrium.init_properties(checksum_only=checksum_only)
 
     def evaluate_tp_batch(self, t_k: ArrayLike, p_bar: ArrayLike) -> BatchResult:
-        """Solve and evaluate independent states, broadcasting K and bara inputs."""
+        """Solve independent states using this operation's model and backend.
+
+        Parameters
+        ----------
+        t_k, p_bar : array_like
+            Positive, finite temperatures in K and absolute pressures in bar,
+            broadcastable to a common shape.
+
+        Returns
+        -------
+        BatchResult
+            Properties and phase diagnostics in the broadcast input shape.
+        """
         return cast(BatchResult, self._evaluate(t_k, p_bar))
 
 
 def evaluate_tp_batch(
     model: Model, t_k: ArrayLike, p_bar: ArrayLike, *, backend: str = "cpu"
 ) -> BatchResult:
-    """Solve independently indexed dry PT states. Inputs broadcast to a common shape."""
+    """Solve and initialise independent temperature–pressure states.
+
+    Parameters
+    ----------
+    model : Model
+        Fluid composition and model parameters.
+    t_k, p_bar : array_like
+        Positive, finite temperatures in K and absolute pressures in bar,
+        broadcastable to a common shape.
+    backend : {'cpu', 'parallel', 'cuda'}, optional
+        Serial CPU, threaded CPU or CUDA execution.
+
+    Returns
+    -------
+    BatchResult
+        Properties and phase diagnostics in the broadcast input shape.
+    """
     return ThermodynamicOperations(
         SystemPrEos(model), backend=backend
     ).evaluate_tp_batch(t_k, p_bar)

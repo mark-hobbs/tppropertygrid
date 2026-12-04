@@ -39,6 +39,7 @@ from ._typing import FloatArray
 
 
 def _array(values: ArrayLike) -> FloatArray:
+    """Convert model parameters to a contiguous, read-only FP64 array."""
     array = np.ascontiguousarray(values, dtype=np.float64)
     array.flags.writeable = False
     return array
@@ -46,6 +47,32 @@ def _array(values: ArrayLike) -> FloatArray:
 
 @dataclass(frozen=True)
 class Model:
+    """Parameters for the dry classic Peng–Robinson fluid.
+
+    Attributes
+    ----------
+    names : tuple of str
+        Component names in the order used by all component arrays.
+    feed : ndarray of shape (n,)
+        Normalised feed mole fractions for the ``n`` components.
+    pure, cp : ndarray
+        Pure-component parameters in ``FIELDS`` order and ideal-gas heat
+        capacity polynomial coefficients, one row per component.
+    interaction : ndarray of shape (n, n)
+        Classic mixing factors, equal to one minus the binary interaction
+        coefficients.
+    methane, methane_cp : ndarray
+        Soave–Redlich–Kwong methane reference parameters and heat capacity
+        coefficients in the same field order as ``pure`` and ``cp``.
+    csp : ndarray of shape (2, n, n)
+        Pairwise volume and volume-weighted temperature factors for transport.
+    diffusion : ndarray of shape (2, n, n)
+        Pairwise energy and combined mass–diameter factors for gas diffusion.
+    correlations : ndarray of shape (6, 9)
+        Methane transport coefficients, three rows each for viscosity and
+        thermal conductivity.
+    """
+
     names: tuple[str, ...]
     feed: FloatArray
     pure: FloatArray
@@ -59,7 +86,23 @@ class Model:
 
 
 def load_model(path: str | Path | None = None) -> Model:
-    """Read supported model parameters with no JVM or external database."""
+    """Load an offline model parameter pack.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path, optional
+        JSON parameter pack. Defaults to the bundled benchmark model.
+
+    Returns
+    -------
+    Model
+        Validated parameters with read-only NumPy arrays.
+
+    Raises
+    ------
+    ValueError
+        If the model flags, feed or pairwise array dimensions are unsupported.
+    """
     source = (
         Path(path)
         if path is not None

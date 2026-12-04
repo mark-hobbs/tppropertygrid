@@ -1,4 +1,8 @@
-"""NeqSim PFCT transport and binary diffusion in the benchmark fluid."""
+"""Evaluate methane-reference transport and binary diffusion correlations.
+
+These scalar routines implement the benchmark's corresponding-states
+transport calculation and are shared by the CPU and CUDA solvers.
+"""
 
 import math
 
@@ -28,6 +32,7 @@ from .model import (
 
 @njit(cache=True)
 def methane_volume(T: float, P: float, methane: FloatArray) -> float:
+    """Return the uncorrected SRK methane molar volume in units of 10⁻⁵ m³/mol."""
     rt = R * T
     a = methane[A] * (1 + methane[ALPHA_M] * (1 - math.sqrt(T / methane[TC]))) ** 2
     z = cubic_z(a * P / (rt * rt), methane[B] * P / rt, 1.0, 0.0, 0)
@@ -36,6 +41,7 @@ def methane_volume(T: float, P: float, methane: FloatArray) -> float:
 
 @njit(cache=True)
 def dilute(T: float, coefficients: FloatArray) -> float:
+    """Evaluate the nine-term dilute-gas transport series in temperature."""
     result = 0.0
     for i in range(9):
         result += coefficients[i] * T ** ((i - 3) / 3.0)
@@ -46,6 +52,7 @@ def dilute(T: float, coefficients: FloatArray) -> float:
 def dense(
     T: float, density: float, red_density: float, coefficients: FloatArray
 ) -> float:
+    """Evaluate the density-dependent methane transport correction."""
     j = coefficients
     exponent = density**0.1 * (j[1] + j[2] / T**1.5)
     exponent += red_density * math.sqrt(density) * (j[4] + j[5] / T + j[6] / T**2)
@@ -60,6 +67,15 @@ def reference_transport(
     coefficients: FloatArray,
     conductivity: bool,
 ) -> tuple[float, float]:
+    """Evaluate the methane reference viscosity or thermal conductivity.
+
+    Returns
+    -------
+    value : float
+        Viscosity in Pa s if ``conductivity=False``, otherwise W/(m K).
+    volume : float
+        Uncorrected methane molar volume in units of 10⁻⁵ m³/mol.
+    """
     v = methane_volume(T, P, methane)
     rho = 100 * methane[MASS] / v  # g/cm³; the reference uses uncorrected SRK volume
     red_density = 100 / v / 10.15 - 1
@@ -78,6 +94,7 @@ def reference_transport(
 
 @njit(cache=True)
 def low_pressure_viscosity(T: float, coefficients: FloatArray) -> float:
+    """Evaluate the low-pressure methane viscosity in Pa s."""
     rho = 101325 / R / T / 1000
     switch = (math.tanh(T - 90.69) + 1) / 2
     return 1e-7 * (
@@ -90,6 +107,7 @@ def low_pressure_viscosity(T: float, coefficients: FloatArray) -> float:
 def conductivity_alpha(
     red_density: float, x: FloatArray, pure: FloatArray, methane_mass: float
 ) -> tuple[float, float]:
+    """Return the methane and mixture scaling factors for thermal conductivity."""
     factor = 6.004e-4 * red_density**2.043
     ref = 1 + factor * (1000 * methane_mass) ** 1.086
     mixture = 0.0
@@ -110,7 +128,28 @@ def pfct(
     methane_cp: FloatArray,
     correlations: FloatArray,
 ) -> tuple[float, float, float, float, float, float, float, float]:
-    """Viscosity in Pa s, conductivity in W/(m K) and methane diagnostics."""
+    """Evaluate phase transport using the PFCT corresponding-states correlation.
+
+    Parameters
+    ----------
+    T, P : float
+        Temperature in K and absolute pressure in bar.
+    x : ndarray
+        Phase mole fractions in model order.
+    pure, csp : ndarray
+        Pure-component parameters and pairwise corresponding-states factors.
+    cp0 : float
+        Ideal-gas molar heat capacity in J/(mol K).
+    methane, methane_cp, correlations : ndarray
+        Reference methane parameters, heat capacity and transport coefficients.
+
+    Returns
+    -------
+    tuple of float
+        Dynamic viscosity (Pa s), thermal conductivity (W/(m K)), then methane
+        reference temperature, pressure and molar volume for viscosity and
+        again for conductivity. Reference units are K, bar and 10⁻⁵ m³/mol.
+    """
     volume, weighted_temperature, m1, m2 = 0.0, 0.0, 0.0, 0.0
     for i in range(len(x)):
         mass = pure[i, MASS]
@@ -193,6 +232,7 @@ def pfct(
 
 @njit(cache=True)
 def pure_viscosity(T: float, P: float, component: FloatArray) -> float:
+    """Evaluate pressure-corrected pure-component viscosity in cP."""
     tr = T / component[TC]
     if tr > 1:
         return 0.5
@@ -232,6 +272,7 @@ def pure_viscosity(T: float, P: float, component: FloatArray) -> float:
 def gas_binary_diffusion(
     T: float, P: float, numerator: float, energy: float, diameter_mass_factor: float
 ) -> float:
+    """Return gas-pair diffusivity in m²/s using a collision-integral correction."""
     reduced_t = T / energy
     omega: float = (
         1.06036 / reduced_t**0.15610
@@ -246,6 +287,7 @@ def gas_binary_diffusion(
 def liquid_diffusion_inputs(
     T: float, component: FloatArray, pure_visc: float, viscosity: float
 ) -> tuple[float, float]:
+    """Return solute volume and solvent viscosity factors for liquid diffusion."""
     mass, density, critical = component[MASS] * 1000, component[RHO_L], component[VC]
     molar_volume = mass / density if density > 0.01 else critical
     if molar_volume <= 0:
@@ -257,6 +299,7 @@ def liquid_diffusion_inputs(
 
 @njit(cache=True)
 def liquid_binary_diffusion(weight: float, forward: float, reverse: float) -> float:
+    """Take the weighted geometric mean of the two liquid diffusivities."""
     return math.exp(weight * math.log(forward) + (1 - weight) * math.log(reverse))
 
 
@@ -270,7 +313,29 @@ def phase_diffusion(
     diffusion_parameters: FloatArray,
     viscosity: float,
 ) -> tuple[FloatArray, FloatArray]:
-    """Maxwell–Stefan diffusion matrix in m²/s and pure viscosities in cP."""
+    """Evaluate Maxwell–Stefan diffusion for a gas or liquid phase.
+
+    Parameters
+    ----------
+    T, P : float
+        Temperature in K and absolute pressure in bar.
+    x : ndarray
+        Phase mole fractions in model order.
+    gas : bool
+        Select the gas correlation when true and the liquid correlation
+        otherwise.
+    pure, diffusion_parameters : ndarray
+        Pure-component properties and pairwise gas diffusion parameters.
+    viscosity : float
+        Phase viscosity in Pa s, used as a fallback in the liquid model.
+
+    Returns
+    -------
+    matrix : ndarray
+        Symmetric component-pair diffusion coefficients in m²/s.
+    pure_visc : ndarray
+        Pure-component viscosities in cP.
+    """
     n = len(x)
     pure_visc = np.empty(n)
     matrix = np.empty((n, n))

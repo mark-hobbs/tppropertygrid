@@ -1,3 +1,5 @@
+"""CUDA grid acceptance tests against the Java reference and CPU backend."""
+
 from pathlib import Path
 from types import ModuleType
 
@@ -18,6 +20,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures"
 
 @pytest.fixture(scope="module")
 def cuda() -> ModuleType:
+    """Provide CUDA or skip the test when a device or simulator is unavailable."""
     module: ModuleType = pytest.importorskip("numba.cuda")
     if not module.is_available():
         pytest.skip("requires a CUDA device or the CUDA simulator")
@@ -28,6 +31,7 @@ def cuda() -> ModuleType:
     "shape", [(1, 1), (1, 5), (5, 1), (3, 7), (5, 0), (0, 5), (5, 5)]
 )
 def test_cuda_grid_against_java(cuda: ModuleType, shape: tuple[int, int]) -> None:
+    """Compare CUDA phase and property arrays with Java on the small grids."""
     t, p = shape
     grid = property_grid(p, t, backend="cuda", diagnostics=True)
     assert grid.properties.shape == (t, p, 7)
@@ -41,6 +45,7 @@ def test_cuda_grid_against_java(cuda: ModuleType, shape: tuple[int, int]) -> Non
 
 
 def test_cuda_off_grid_and_auxiliary_outputs(cuda: ModuleType) -> None:
+    """Compare irregular batches and auxiliary arrays against CPU results."""
     model = load_model()
     with np.load(FIXTURES / "off-grid.npz") as reference:
         t, p = reference["temperature"], reference["pressure"]
@@ -64,6 +69,7 @@ def test_cuda_off_grid_and_auxiliary_outputs(cuda: ModuleType) -> None:
 
 
 def test_cuda_fluid_lifecycle(cuda: ModuleType) -> None:
+    """Check phase readout and deferred properties on a CUDA-backed fluid."""
     fluid = SystemPrEos(load_model(), temperature=273.15 - 20.0, pressure=1.0)
     operations = ThermodynamicOperations(fluid, backend="cuda")
     operations.tp_flash()
@@ -78,6 +84,7 @@ def test_cuda_fluid_lifecycle(cuda: ModuleType) -> None:
 
 
 def test_cuda_near_critical_recovery_and_launch_geometry(cuda: ModuleType) -> None:
+    """Check near-critical recovery and invariance to thread-block size."""
     if cuda.config.ENABLE_CUDASIM:
         pytest.skip("the long near-critical stability recovery is tested on hardware")
     from tppropertygrid.cuda.backend import run_cuda

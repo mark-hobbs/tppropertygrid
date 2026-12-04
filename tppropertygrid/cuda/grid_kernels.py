@@ -26,6 +26,8 @@ VOLUME, MASS, DENSITY, ENTHALPY, ENTROPY, CP, VISCOSITY, CONDUCTIVITY, SOUND = r
 
 
 def _build_temperature_kernel(specification: KernelSpecification) -> CudaKernel:
+    """Build a cached kernel for the attraction matrix and its derivatives."""
+
     @cuda_jit(fastmath=False, cache=True)
     def temperature_kernel(
         temperatures: FloatArray,
@@ -33,6 +35,7 @@ def _build_temperature_kernel(specification: KernelSpecification) -> CudaKernel:
         interaction: FloatArray,
         matrices: FloatArray,
     ) -> None:
+        """Write one component pair's attraction terms per temperature and thread."""
         pair = cuda.grid(1)
         pairs = specification[0] * specification[0]
         row = pair // pairs
@@ -69,7 +72,11 @@ def diffusion_total(
     diffusion_parameters: FloatArray,
     viscosity: float,
 ) -> float:
-    """Evaluate all binary pairs and use symmetry to stream the matrix sum."""
+    """Sum all Maxwell–Stefan diffusion coefficients for one phase.
+
+    Evaluate each symmetric pair once, doubling off-diagonal terms so the
+    sum matches the full matrix.
+    """
     total = 0.0
     if gas:
         numerator = 2.66e-7 * T**1.5
@@ -105,6 +112,8 @@ def diffusion_total(
 
 
 def _build_properties_kernel(specification: KernelSpecification) -> CudaKernel:
+    """Build a cached CUDA kernel for per-phase caloric and transport properties."""
+
     @cuda_jit(fastmath=False, cache=True)
     def properties_kernel(
         T: FloatArray,
@@ -127,6 +136,10 @@ def _build_properties_kernel(specification: KernelSpecification) -> CudaKernel:
         kinematic: FloatArray,
         diffusion_sum: FloatArray,
     ) -> None:
+        """Evaluate one phase slot per thread and write state-contiguous records.
+
+        Inactive and failed slots receive NaN auxiliary values.
+        """
         lane = cuda.grid(1)
         slot = lane // T.size
         if slot >= 2:
@@ -174,6 +187,8 @@ properties_kernel = _build_properties_kernel(kernel_specification(COMPONENTS))
 
 
 def _build_mixture_kernel(specification: KernelSpecification) -> CudaKernel:
+    """Build a cached CUDA kernel for mixture properties and checksum terms."""
+
     @cuda_jit(fastmath=False, cache=True)
     def mixture_kernel(
         count: Int8Array,
@@ -186,6 +201,11 @@ def _build_mixture_kernel(specification: KernelSpecification) -> CudaKernel:
         slots: FloatArray,
         contributions: FloatArray,
     ) -> None:
+        """Combine phase records and set the property status for one state per thread.
+
+        Write the seven mixture properties, surface-tension storage and checksum
+        contribution to the output buffers.
+        """
         state = cuda.grid(1)
         if state >= count.size:
             return

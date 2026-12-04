@@ -32,6 +32,8 @@ BoolArray = NDArray[np.bool_]
 
 
 class GridData(TypedDict):
+    """Describe temperature-major grid properties, phase arrays and export metadata."""
+
     temperature: FloatArray
     pressure: FloatArray
     properties: FloatArray
@@ -50,6 +52,8 @@ GridSource = Mapping[str, object] | NpzFile
 
 
 class PropertyComparison(TypedDict):
+    """Summarise tolerance failures and absolute errors for one property."""
+
     failures: int
     nonfinite: int
     max_abs: float
@@ -58,6 +62,8 @@ class PropertyComparison(TypedDict):
 
 
 class ComparisonReport(TypedDict):
+    """Collect cell-level phase and property errors and checksum differences."""
+
     cells: int
     topology_mismatches: list[list[int]]
     phase_count_mismatches: list[list[int]]
@@ -77,6 +83,10 @@ class ComparisonReport(TypedDict):
 
 
 def read_export(path: Path, temperatures: int, pressures: int) -> GridData:
+    """Read a gzipped Java grid and verify its companion traversal checksum.
+
+    Return arrays in temperature-major order, regardless of export traversal.
+    """
     shape = (temperatures, pressures)
     arrays: GridData = {
         "temperature": np.empty(shape),
@@ -140,6 +150,7 @@ def read_export(path: Path, temperatures: int, pressures: int) -> GridData:
 
 
 def ordered_sum(values: FloatArray) -> float:
+    """Sum array values sequentially in row-major order using Python floats."""
     total = 0.0
     for value in values.flat:
         total += float(value)
@@ -149,6 +160,17 @@ def ordered_sum(values: FloatArray) -> float:
 def compare(
     reference: GridSource, candidate: GridSource
 ) -> tuple[ComparisonReport, FloatArray, BoolArray]:
+    """Compare grids at the same coordinates using the benchmark tolerances.
+
+    Returns
+    -------
+    report : ComparisonReport
+        Per-property and per-cell acceptance, including equivalent phase swaps.
+    errors : ndarray
+        Absolute property differences with a trailing property axis.
+    topology : ndarray of bool
+        Mask of phase count or ordered phase identity mismatches.
+    """
     reference = cast(GridData, reference)
     candidate = cast(GridData, candidate)
     for axis in ("temperature", "pressure"):
@@ -254,6 +276,7 @@ def plot(
     path: Path,
     title: str,
 ) -> None:
+    """Save a grid plot of topology mismatches and absolute property errors."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import SymLogNorm
 
@@ -285,11 +308,12 @@ def plot(
 
 
 def _composition_path(path: Path) -> Path:
+    """Derive the path to a fixture's companion composition archive."""
     return path.with_name(f"{path.stem}-composition.npz")
 
 
 def load_fixture(path: Path) -> GridData:
-    """Read a reference grid, including its companion composition archive when present."""
+    """Read a grid fixture and its companion composition archive if needed."""
     with np.load(path) as archive:
         reference = dict(archive)
     if "composition" not in reference:
@@ -299,7 +323,7 @@ def load_fixture(path: Path) -> GridData:
 
 
 def write_fixture(path: Path, reference: GridData) -> None:
-    """Keep the published full-grid fixture below the GitLab single-file limit."""
+    """Save a compressed fixture, splitting composition out for the 150 × 150 grid."""
     arrays = cast("Mapping[str, Any]", reference)
     if reference["phase_count"].shape == (150, 150):
         np.savez_compressed(
@@ -319,6 +343,7 @@ def history(
     plots: bool,
     orders: Iterable[str],
 ) -> dict[str, ComparisonReport]:
+    """Publish the serial fixture and compare alternative Java traversal orders."""
     stem = f"{temperatures}x{pressures}"
     reference = read_export(source / f"{stem}-serial.tsv.gz", temperatures, pressures)
     upstream = float((source / f"{stem}.upstream.txt").read_text())

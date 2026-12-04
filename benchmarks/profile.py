@@ -8,39 +8,57 @@ from typing import TypedDict
 
 
 class MethodType(TypedDict):
+    """Represent the declaring Java class in a stack frame."""
+
     name: str
 
 
 class Method(TypedDict):
+    """Represent a Java method name and its declaring class."""
+
     type: MethodType
     name: str
 
 
 class Frame(TypedDict):
+    """Represent the method in a Java Flight Recorder stack frame."""
+
     method: Method
 
 
 class StackTrace(TypedDict, total=False):
+    """Represent optional stack frames in leaf-first order."""
+
     frames: list[Frame]
 
 
 class EventValues(TypedDict, total=False):
+    """Represent the optional stack trace in an execution sample."""
+
     stackTrace: StackTrace | None
 
 
 class Event(TypedDict):
+    """Represent the values associated with a sampled event."""
+
     values: EventValues
 
 
 class Recording(TypedDict):
+    """Represent the sampled events in a Java Flight Recorder export."""
+
     events: list[Event]
 
 
 class FlightRecording(TypedDict):
+    """Describe the root object of the Java Flight Recorder JSON export."""
+
     recording: Recording
 
 
 class ProfileSummary(TypedDict):
+    """Store sample counts by stage and the most frequent leaf methods."""
+
     samples: int
     stages: Counter[str]
     top_methods: list[tuple[str, int]]
@@ -70,6 +88,11 @@ STAGE_MARKERS = {
 
 
 def summarize(recording: FlightRecording) -> ProfileSummary:
+    """Count sampled leaf methods and assign samples to benchmark stages.
+
+    Use the first stage whose marker appears anywhere in the stack. Skip
+    samples without frames and retain the 20 most frequent leaf methods.
+    """
     stages: Counter[str] = Counter()
     methods: Counter[str] = Counter()
     for event in recording["recording"]["events"]:

@@ -10,6 +10,8 @@ from typing import Protocol
 
 
 class ChecksumRunner(Protocol):
+    """Describe the grid checksum callable timed by this benchmark."""
+
     def __call__(
         self, pressures: int, temperatures: int, /, *, backend: str
     ) -> float: ...
@@ -18,12 +20,14 @@ class ChecksumRunner(Protocol):
 def invoke(
     run: ChecksumRunner, pressures: int, temperatures: int, backend: str
 ) -> dict[str, float]:
+    """Time one checksum call and return the elapsed seconds and checksum."""
     started = time.perf_counter()
     checksum = run(pressures, temperatures, backend=backend)
     return {"seconds": time.perf_counter() - started, "checksum": checksum}
 
 
 def profile_cuda(pressures: int, temperatures: int) -> dict[str, object]:
+    """Collect CUDA stage intervals, flash resource usage and solver diagnostics."""
     import numpy as np
 
     from benchmarks.benchmark_cuda_phase import gpu_info

@@ -1,3 +1,5 @@
+"""Tests for the CUDA evaluator at prescribed phase compositions."""
+
 import gzip
 from pathlib import Path
 
@@ -9,6 +11,7 @@ from tppropertygrid.eos import attraction, phase
 
 
 def test_prescribed_compositions_on_cuda() -> None:
+    """Compare CUDA roots and log fugacity coefficients against CPU results."""
     cuda = pytest.importorskip("numba.cuda")
     if not cuda.is_available():
         pytest.skip("requires an accessible CUDA device or NUMBA_ENABLE_CUDASIM=1")
@@ -33,6 +36,7 @@ def test_prescribed_compositions_on_cuda() -> None:
 
 
 def test_cuda_against_java_two_phase_cell() -> None:
+    """Recover the reference roots and fugacity coefficients of a Java split."""
     cuda = pytest.importorskip("numba.cuda")
     if not cuda.is_available():
         pytest.skip("requires an accessible CUDA device or NUMBA_ENABLE_CUDASIM=1")

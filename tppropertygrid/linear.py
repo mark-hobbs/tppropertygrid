@@ -10,7 +10,21 @@ from ._typing import FloatArray
 
 @njit(cache=True)
 def solve_pivoted(matrix: FloatArray, rhs: FloatArray) -> bool:
-    """Solve a linear system in place with partial pivoting."""
+    """Solve a small dense linear system with partial pivoting.
+
+    Parameters
+    ----------
+    matrix : ndarray
+        Square coefficient matrix overwritten during elimination.
+    rhs : ndarray
+        Right-hand side overwritten with the solution on success.
+
+    Returns
+    -------
+    bool
+        True if elimination succeeds. A small or non-finite pivot returns
+        False and may leave both arrays partially modified.
+    """
     n = len(rhs)
     for i in range(n):
         pivot = i + np.argmax(np.abs(matrix[i:, i]))

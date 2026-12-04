@@ -32,6 +32,12 @@ JVM_ARGS = ("-Xms512m", "-Xmx2g")
 
 @dataclass(frozen=True)
 class BenchmarkResult:
+    """Store timing samples in milliseconds and the checksum for one workload.
+
+    ``shape`` gives temperature and pressure counts in that order.
+    ``first_call_ms`` records the Python warm-up call when available.
+    """
+
     label: str
     samples_ms: list[float]
     checksum: float
@@ -42,6 +48,7 @@ class BenchmarkResult:
 def _grid_dimensions(
     pressures: SupportsIndex, temperatures: SupportsIndex
 ) -> tuple[int, int]:
+    """Validate positive integer grid lengths in pressure–temperature order."""
     pressures, temperatures = operator.index(pressures), operator.index(temperatures)
     if min(pressures, temperatures) < 1:
         raise ValueError("Grid dimensions must be positive integers")
@@ -51,6 +58,7 @@ def _grid_dimensions(
 def _command_output(
     args: Sequence[str], *, cwd: Path = REPO, env: Mapping[str, str] | None = None
 ) -> str:
+    """Capture command output and print diagnostics if the command fails."""
     result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True)
     if result.returncode:
         print(result.stdout, end="")
@@ -60,6 +68,7 @@ def _command_output(
 
 
 def _java17() -> tuple[str, str | None]:
+    """Resolve and verify Java 17 using JAVA_HOME, the local install or PATH."""
     java_home = os.environ.get("JAVA_HOME")
     local_java_home = REFERENCE_OUTPUT / "java17"
     if not java_home and (local_java_home / "bin" / "java").is_file():
@@ -81,6 +90,7 @@ def _java17() -> tuple[str, str | None]:
 
 
 def _build_jar(java_home: str | None) -> Path:
+    """Build the reference JAR from a clean checkout at the pinned revision."""
     checkout = REPO / "neqsim-benchmark"
     if not checkout.is_dir():
         raise FileNotFoundError(
@@ -107,6 +117,7 @@ def _build_jar(java_home: str | None) -> Path:
 
 
 def _jmh_processor() -> Path:
+    """Resolve a local JMH processor or download and cache the verified JAR."""
     artifact = "jmh-generator-annprocess"
     repository = Path(
         os.environ.get("MAVEN_REPOSITORY", str(Path.home() / ".m2/repository"))
@@ -148,13 +159,21 @@ def _jmh_processor() -> Path:
 
 
 class JavaBenchmark:
-    """Reuse one resolved reference JAR for timings and diagnostic exports."""
+    """Reuse one resolved reference JAR for timings and diagnostic exports.
+
+    Parameters
+    ----------
+    jar : str or pathlib.Path, optional
+        Benchmark JAR. Pass None to build from the pinned source. The default
+        JAR is used when present and built from source when missing.
+    """
 
     def __init__(self, jar: str | Path | None = DEFAULT_JAR) -> None:
         self.jar = jar
 
     @cached_property
     def _installation(self) -> tuple[str, str | None, Path]:
+        """Resolve and cache the Java executable, home and benchmark JAR."""
         java, java_home = _java17()
         jar = self.jar
         if jar == DEFAULT_JAR and not DEFAULT_JAR.is_file():
@@ -165,6 +184,7 @@ class JavaBenchmark:
         return java, java_home, benchmark_jar
 
     def _export(self, *args: str | int | Path) -> str:
+        """Run the Java exporter with the resolved JAR on its classpath."""
         java, _, jar = self._installation
         return _command_output(
             [
@@ -180,6 +200,7 @@ class JavaBenchmark:
     def _jmh_command(
         self, directory: Path, pressures: int, temperatures: int
     ) -> list[str]:
+        """Select the standard JMH target or compile the custom-size entry point."""
         java, java_home, jar = self._installation
         if (pressures, temperatures) == (GRID_SIZE, GRID_SIZE):
             return [
@@ -227,7 +248,20 @@ class JavaBenchmark:
         temperatures: SupportsIndex = GRID_SIZE,
         repeats: int = 3,
     ) -> BenchmarkResult:
-        """Time the selected grid with JMH and read its checksum in a separate JVM."""
+        """Time the selected grid with JMH and read its checksum in a separate JVM.
+
+        Parameters
+        ----------
+        pressures, temperatures : int, optional
+            Positive grid lengths along the pressure and temperature axes.
+        repeats : int, optional
+            Number of JMH measurement iterations.
+
+        Returns
+        -------
+        BenchmarkResult
+            Warm timing samples and the reference checksum.
+        """
         pressures, temperatures = _grid_dimensions(pressures, temperatures)
         jmh_options = "-bm avgt -tu ms -t 1 -f 1 -wf 0 -wi 1 -w 1ms -r 1ms".split()
         with TemporaryDirectory(prefix="tp-grid-jmh-") as tmp:
@@ -270,7 +304,7 @@ class JavaBenchmark:
         pressures: SupportsIndex = GRID_SIZE,
         temperatures: SupportsIndex = GRID_SIZE,
     ) -> "GridData":
-        """Export the serial Java grid outside the timing runs."""
+        """Export and read the serial Java grid outside the timing runs."""
         from benchmarks.check import read_export
 
         pressures, temperatures = _grid_dimensions(pressures, temperatures)
@@ -293,7 +327,12 @@ def run_java(
     repeats: int = 3,
     jar: str | Path | None = DEFAULT_JAR,
 ) -> BenchmarkResult:
-    """Run Java JMH with a new benchmark runner."""
+    """Run Java JMH with a new benchmark runner.
+
+    See Also
+    --------
+    JavaBenchmark.run : Grid dimensions, repeats and return value.
+    """
     return JavaBenchmark(jar).run(
         pressures=pressures, temperatures=temperatures, repeats=repeats
     )
@@ -307,7 +346,24 @@ def run_python(
     repeats: int = 3,
     parallel_threads: int = 2,
 ) -> list[BenchmarkResult]:
-    """Time each requested backend in a fresh Python process."""
+    """Time each requested backend in a fresh Python process.
+
+    Parameters
+    ----------
+    backends : iterable of str
+        Backend names in the desired reporting order.
+    pressures, temperatures : int, optional
+        Positive grid lengths along the pressure and temperature axes.
+    repeats : int, optional
+        Warm samples collected after the first call.
+    parallel_threads : int, optional
+        Numba thread count for the parallel CPU backend.
+
+    Returns
+    -------
+    list of BenchmarkResult
+        First-call and warm timings with checksums, in backend order.
+    """
     pressures, temperatures = _grid_dimensions(pressures, temperatures)
     results = []
     for backend in backends:
@@ -353,7 +409,10 @@ def run_python(
 def comparison_markdown(
     java: BenchmarkResult | None = None, python: Iterable[BenchmarkResult] = ()
 ) -> str:
-    """Format timings and checksums; use python=results for a Python-only table."""
+    """Format same-resolution timing and checksum results as a Markdown table.
+
+    Supply ``java`` to include speedups and checksum differences against Java.
+    """
     python = tuple(python)
     results = python if java is None else (java, *python)
     if not results:
