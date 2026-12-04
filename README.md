@@ -13,6 +13,7 @@ The Python packages follow the Java package names used by the benchmark. The tab
 | `thermo.mixingrule.EosMixingRuleHandler` | [Classic Peng–Robinson mixing](tppropertygrid/thermo/mixingrule.py) |
 | `thermodynamicoperations.ThermodynamicOperations` | [TP operation and batch entry point](tppropertygrid/thermodynamicoperations/operations.py) |
 | `thermodynamicoperations.flashops.TPflash`, `Flash`, `RachfordRice` | [TP flash](tppropertygrid/thermodynamicoperations/flashops/tp_flash.py), [stability trials](tppropertygrid/thermodynamicoperations/flashops/stability.py), [material balance](tppropertygrid/thermodynamicoperations/flashops/rachford_rice.py) |
+| `mathlib.linearalgebra.EjmlLinearAlgebra` | [Dense linear solve for Newton corrections](tppropertygrid/mathlib/linearalgebra.py) |
 | `physicalproperties.methods.commonphasephysicalproperties` | [PFCT viscosity and thermal conductivity](tppropertygrid/physicalproperties/methods/commonphasephysicalproperties/pfct.py) |
 | `physicalproperties.methods.gasphysicalproperties.diffusivity.Diffusivity` | [Gas binary diffusion](tppropertygrid/physicalproperties/methods/gasphysicalproperties/diffusivity.py) |
 | `physicalproperties.methods.liquidphysicalproperties` | [Siddiqi–Lucas diffusion](tppropertygrid/physicalproperties/methods/liquidphysicalproperties/diffusivity.py) and [pure-component viscosity](tppropertygrid/physicalproperties/methods/liquidphysicalproperties/viscosity.py) |

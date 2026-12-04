@@ -6,7 +6,7 @@ import numpy as np
 
 from ..._numba import njit
 from ..._typing import FloatArray
-from ...linear import solve_pivoted
+from ...mathlib.linearalgebra import solve_pivoted
 from ...thermo.phase import phase
 
 

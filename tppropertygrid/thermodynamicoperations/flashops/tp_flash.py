@@ -11,7 +11,7 @@ import numpy as np
 from ..._numba import njit
 from ..._status import FLASH_LIMIT, GAS, INVALID_ROOT, OIL, OK, STABILITY_LIMIT
 from ..._typing import FloatArray, Int8Array
-from ...linear import solve_pivoted
+from ...mathlib.linearalgebra import solve_pivoted
 from ...model import B, OMEGA, PC, R, TC
 from ...thermo.phase import phase
 from .rachford_rice import rachford_rice
