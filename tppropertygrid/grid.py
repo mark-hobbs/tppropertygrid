@@ -6,22 +6,11 @@ from typing import Literal, SupportsIndex, overload
 import numpy as np
 
 from .model import load_model
-from .results import BatchResult, FIELDS, STATUS, ordered_sum
+from .results import BatchResult
 from .thermo.system import SystemPrEos
-from .thermodynamicoperations.operations import (
-    ThermodynamicOperations,
-    evaluate_tp_batch,
-)
+from .thermodynamicoperations.operations import ThermodynamicOperations
 
-__all__ = [
-    "BatchResult",
-    "FIELDS",
-    "STATUS",
-    "PropertyGrid",
-    "evaluate_tp_batch",
-    "ordered_sum",
-    "property_grid",
-]
+__all__ = ["PropertyGrid", "property_grid"]
 
 
 class PropertyGrid:
