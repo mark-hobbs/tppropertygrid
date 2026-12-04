@@ -1,20 +1,20 @@
-"""A configured fluid, its current TP state and solved phase views."""
+"""Configured Peng–Robinson fluid and its temperature–pressure lifecycle."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import operator
 from typing import TYPE_CHECKING, SupportsIndex, cast, overload
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._typing import FloatArray, Int8Array
-from .model import Model
+from .._typing import FloatArray, Int8Array
+from ..model import Model
+from .phase import PhaseState
 
 if TYPE_CHECKING:
-    from .backend import FlashBackend
-    from .results import BatchResult, FlashedStates
+    from ..backend import FlashBackend
+    from ..results import BatchResult, FlashedStates
 
 
 class SystemPrEos:
@@ -232,33 +232,3 @@ def _value(array: FloatArray | Int8Array) -> float | int | FloatArray | Int8Arra
     view = array.view()
     view.flags.writeable = False
     return view
-
-
-@dataclass(frozen=True, eq=False)
-class PhaseState:
-    """An active equilibrium phase with a read-only composition view.
-
-    Attributes
-    ----------
-    label : {'gas', 'oil'}
-        Phase identity.
-    beta : float
-        Fraction of the total moles in this phase.
-    composition : ndarray
-        Component mole fractions in model order.
-    z : float
-        Compressibility factor.
-    """
-
-    label: str
-    beta: float
-    composition: FloatArray
-    z: float
-
-    def get_z(self) -> float:
-        """Return the phase compressibility factor."""
-        return self.z
-
-    def get_phase_type_name(self) -> str:
-        """Return the phase label, ``'gas'`` or ``'oil'``."""
-        return self.label

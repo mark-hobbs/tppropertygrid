@@ -19,7 +19,8 @@ from benchmarks.check import (
 from tppropertygrid import Model, evaluate_tp_batch, load_model
 from tppropertygrid._numba import njit
 from tppropertygrid._typing import FloatArray
-from tppropertygrid.eos import attraction, phase
+from tppropertygrid.thermo.mixingrule import attraction
+from tppropertygrid.thermo.phase import phase
 
 
 class SolverFailure(TypedDict):

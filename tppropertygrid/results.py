@@ -20,7 +20,7 @@ from ._status import (
     STABILITY_LIMIT,
 )
 from ._typing import FloatArray, Int8Array, Int32Array
-from .thermo import PhaseState
+from .thermo.phase import PhaseState
 
 FIELDS = (
     "density",

@@ -7,8 +7,8 @@ from numba import cuda
 from numpy.typing import ArrayLike
 
 from .._typing import FloatArray, Int8Array
-from ..eos import PR_D1, PR_D2, SQRT2
 from ..model import A, ALPHA_M, B, R, TC, Model
+from ..thermo.phase import PR_D1, PR_D2, SQRT2
 from .equations import cubic_z, cuda_jit
 
 

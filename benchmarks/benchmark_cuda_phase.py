@@ -18,7 +18,8 @@ from tppropertygrid._typing import FloatArray, Int8Array
 from benchmarks.check import load_fixture
 from tppropertygrid import Model, load_model
 from tppropertygrid.cuda.phase import evaluate_phases_cuda, phase_kernel
-from tppropertygrid.eos import attraction, phase
+from tppropertygrid.thermo.mixingrule import attraction
+from tppropertygrid.thermo.phase import phase
 
 PhaseOutputs = tuple[FloatArray, FloatArray]
 

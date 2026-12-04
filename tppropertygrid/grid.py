@@ -7,8 +7,11 @@ import numpy as np
 
 from .model import load_model
 from .results import BatchResult, FIELDS, STATUS, ordered_sum
-from .thermo import SystemPrEos
-from .thermodynamicoperations import ThermodynamicOperations, evaluate_tp_batch
+from .thermo.system import SystemPrEos
+from .thermodynamicoperations.operations import (
+    ThermodynamicOperations,
+    evaluate_tp_batch,
+)
 
 __all__ = [
     "BatchResult",

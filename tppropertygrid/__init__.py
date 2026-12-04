@@ -3,8 +3,12 @@
 from .grid import PropertyGrid, property_grid
 from .model import Model, load_model
 from .results import BatchResult
-from .thermo import PhaseState, SystemPrEos
-from .thermodynamicoperations import ThermodynamicOperations, evaluate_tp_batch
+from .thermo.phase import PhaseState
+from .thermo.system import SystemPrEos
+from .thermodynamicoperations.operations import (
+    ThermodynamicOperations,
+    evaluate_tp_batch,
+)
 
 __all__ = [
     "BatchResult",

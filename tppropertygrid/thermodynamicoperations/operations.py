@@ -5,11 +5,11 @@ from typing import Literal, cast, overload
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._cpu import CpuBackend
-from .backend import FlashBackend
-from .model import Model
-from .results import BatchResult
-from .thermo import SystemPrEos, _validate_input
+from .._cpu import CpuBackend
+from ..backend import FlashBackend
+from ..model import Model
+from ..results import BatchResult
+from ..thermo.system import SystemPrEos, _validate_input
 
 _UNSET = object()
 
@@ -31,7 +31,7 @@ class ThermodynamicOperations:
         if backend in ("cpu", "parallel"):
             self._backend = CpuBackend(parallel=backend == "parallel")
         elif backend == "cuda":
-            from .cuda.backend import CudaBackend
+            from ..cuda.backend import CudaBackend
 
             self._backend = CudaBackend()
         else:

@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from tppropertygrid import load_model
-from tppropertygrid.eos import attraction, phase
+from tppropertygrid.thermo.mixingrule import attraction
+from tppropertygrid.thermo.phase import phase
 
 
 def test_prescribed_compositions_on_cuda() -> None:

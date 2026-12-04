@@ -11,8 +11,18 @@ from typing import Literal, ParamSpec, Protocol, TypeVar, cast, overload
 
 from numba import cuda
 
-from .. import eos, physicalproperties
 from .._numba import CompiledFunction
+from ..physicalproperties.methods.commonphasephysicalproperties import (
+    pfct as pfct_source,
+)
+from ..physicalproperties.methods.gasphysicalproperties import (
+    diffusivity as gas_diffusion,
+)
+from ..physicalproperties.methods.liquidphysicalproperties import (
+    diffusivity as liquid_diffusion,
+    viscosity as liquid_viscosity,
+)
+from ..thermo import phase as phase_eos
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R", covariant=True)
@@ -112,32 +122,32 @@ def device_equation(
     return cuda_jit(device=True, fastmath=False)(cast(Callable[_P, _R], device_source))
 
 
-cubic_roots = device_equation(eos.cubic_extrema)
-cubic_z = cuda_jit(device=True, fastmath=False)(eos.cubic_solver(cubic_roots))
-phase_into = device_equation(eos.phase_into, cubic_z=cubic_z)
-phase_caloric = device_equation(eos.phase_caloric)
+cubic_roots = device_equation(phase_eos.cubic_extrema)
+cubic_z = cuda_jit(device=True, fastmath=False)(phase_eos.cubic_solver(cubic_roots))
+phase_into = device_equation(phase_eos.phase_into, cubic_z=cubic_z)
+phase_caloric = device_equation(phase_eos.phase_caloric)
 
-methane_volume = device_equation(physicalproperties.methane_volume, cubic_z=cubic_z)
-dilute = device_equation(physicalproperties.dilute)
-dense = device_equation(physicalproperties.dense)
+methane_volume = device_equation(phase_eos.methane_volume, cubic_z=cubic_z)
+dilute = device_equation(pfct_source.dilute)
+dense = device_equation(pfct_source.dense)
 reference_transport = device_equation(
-    physicalproperties.reference_transport,
+    pfct_source.reference_transport,
     methane_volume=methane_volume,
     dilute=dilute,
     dense=dense,
 )
 low_pressure_viscosity = device_equation(
-    physicalproperties.low_pressure_viscosity, dilute=dilute, dense=dense
+    pfct_source.low_pressure_viscosity, dilute=dilute, dense=dense
 )
-conductivity_alpha = device_equation(physicalproperties.conductivity_alpha)
+conductivity_alpha = device_equation(pfct_source.conductivity_alpha)
 pfct = device_equation(
-    physicalproperties.pfct,
+    pfct_source.pfct,
     methane_volume=methane_volume,
     reference_transport=reference_transport,
     low_pressure_viscosity=low_pressure_viscosity,
     conductivity_alpha=conductivity_alpha,
 )
-pure_viscosity = device_equation(physicalproperties.pure_viscosity)
-gas_binary_diffusion = device_equation(physicalproperties.gas_binary_diffusion)
-liquid_diffusion_inputs = device_equation(physicalproperties.liquid_diffusion_inputs)
-liquid_binary_diffusion = device_equation(physicalproperties.liquid_binary_diffusion)
+pure_viscosity = device_equation(liquid_viscosity.pure_viscosity)
+gas_binary_diffusion = device_equation(gas_diffusion.gas_binary_diffusion)
+liquid_diffusion_inputs = device_equation(liquid_diffusion.liquid_diffusion_inputs)
+liquid_binary_diffusion = device_equation(liquid_diffusion.liquid_binary_diffusion)

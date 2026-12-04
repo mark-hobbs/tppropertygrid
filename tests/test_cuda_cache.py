@@ -17,8 +17,9 @@ def test_source_revision_includes_shared_and_cuda_sources(
         return tmp_path
 
     monkeypatch.setattr(cache, "files", package_files)
-    shared_source = tmp_path / "flash.py"
+    shared_source = tmp_path / "thermodynamicoperations" / "flashops" / "tp_flash.py"
     cuda_source = tmp_path / "cuda" / "flash.py"
+    shared_source.parent.mkdir(parents=True)
     cuda_source.parent.mkdir()
     shared_source.write_text("code = 1\n")
     cuda_source.write_text("code = 2\n")

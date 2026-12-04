@@ -2,6 +2,24 @@
 
 This repository contains an offline FP64 Python implementation of the 20-component classic Peng–Robinson well-fluid benchmark from NeqSim 3.30.0. It includes a pinned Java reference, compiled serial and parallel CPU solvers, and a Numba CUDA backend for the full grid.
 
+## NeqSim source map
+
+The Python packages follow the Java package names used by the benchmark. The table maps each calculation to its implementation in the port. [NeqSim 3.30.0 Java sources](https://repo.maven.apache.org/maven2/com/equinor/neqsim/neqsim/3.30.0/neqsim-3.30.0-sources.jar)
+
+| NeqSim source under `neqsim` | Python source under `tppropertygrid` |
+| --- | --- |
+| `thermo.system.SystemPrEos`, `SystemThermo` | [Fluid state and property getters](tppropertygrid/thermo/system.py) |
+| `thermo.phase.PhasePrEos`, `PhaseSrkEos`, `PhaseEos`, `thermo.component.ComponentPR` | [Phase EOS, fugacity and caloric properties](tppropertygrid/thermo/phase.py) |
+| `thermo.mixingrule.EosMixingRuleHandler` | [Classic Peng–Robinson mixing](tppropertygrid/thermo/mixingrule.py) |
+| `thermodynamicoperations.ThermodynamicOperations` | [TP operation and batch entry point](tppropertygrid/thermodynamicoperations/operations.py) |
+| `thermodynamicoperations.flashops.TPflash`, `Flash`, `RachfordRice` | [TP flash](tppropertygrid/thermodynamicoperations/flashops/tp_flash.py), [stability trials](tppropertygrid/thermodynamicoperations/flashops/stability.py), [material balance](tppropertygrid/thermodynamicoperations/flashops/rachford_rice.py) |
+| `physicalproperties.methods.commonphasephysicalproperties` | [PFCT viscosity and thermal conductivity](tppropertygrid/physicalproperties/methods/commonphasephysicalproperties/pfct.py) |
+| `physicalproperties.methods.gasphysicalproperties.diffusivity.Diffusivity` | [Gas binary diffusion](tppropertygrid/physicalproperties/methods/gasphysicalproperties/diffusivity.py) |
+| `physicalproperties.methods.liquidphysicalproperties` | [Siddiqi–Lucas diffusion](tppropertygrid/physicalproperties/methods/liquidphysicalproperties/diffusivity.py) and [pure-component viscosity](tppropertygrid/physicalproperties/methods/liquidphysicalproperties/viscosity.py) |
+| `physicalproperties.system.PhysicalProperties` | [Phase diffusion matrix assembly](tppropertygrid/physicalproperties/system.py) |
+
+The CPU and CUDA backends use the same scalar EOS and transport equations. [CUDA equation bindings](tppropertygrid/cuda/equations.py)
+
 ## Run the CPU port
 
 ```sh
@@ -116,7 +134,7 @@ Potential speedups still need to be measured on a GPU. [CUDA event timings](benc
    corrections. A local numerical check across all 37,185 active fixture phases
    found a maximum relative difference of 1.2 × 10⁻¹⁵ in the matrix-vector
    product. The changed summation order still needs full flash validation.
-   [Fugacity calculation](tppropertygrid/eos.py#L110) · [Mixing matrix construction](tppropertygrid/cuda/grid_kernels.py#L28)
+   [Fugacity calculation](tppropertygrid/thermo/phase.py#L159) · [Mixing matrix construction](tppropertygrid/cuda/grid_kernels.py#L28)
 2. **Reuse solver evaluations.** Carry the accepted gradient from the
    tangent-plane-distance line search into the next iteration to save an EOS
    evaluation. Pass the initial Wilson K values and Rachford–Rice solution into

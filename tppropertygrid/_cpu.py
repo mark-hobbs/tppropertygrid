@@ -9,11 +9,13 @@ from numpy.typing import NDArray
 from ._numba import njit
 from ._status import GAS, NONFINITE_PROPERTY, OK
 from ._typing import FloatArray, IndexArray, Int8Array, Int32Array
-from .eos import attraction, phase_caloric
-from .flash import flash
 from .model import Model
-from .physicalproperties import pfct, phase_diffusion
+from .physicalproperties.methods.commonphasephysicalproperties.pfct import pfct
+from .physicalproperties.system import phase_diffusion
 from .results import FlashedStates, PhaseArrays, PropertyArrays
+from .thermo.mixingrule import attraction
+from .thermo.phase import phase_caloric
+from .thermodynamicoperations.flashops.tp_flash import flash
 
 EquilibriumArrays = tuple[Unpack[PhaseArrays], Int32Array, Int8Array]
 PhaseData = tuple[int, FloatArray, FloatArray, FloatArray, Int8Array, int]
