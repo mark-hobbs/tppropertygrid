@@ -124,43 +124,21 @@ The full-grid kernels use Numba's on-disk cache. A fresh process can reuse kerne
 
 ## Future Optimisations
 
-The A10G profile attributes about **98% of the recorded CUDA stage time** on
-the 150 × 150 grid to `flash_kernel`. The changes below target that kernel.
-Potential speedups still need to be measured on a GPU. [CUDA event timings](benchmarks/results/cuda-full-times.json#L125)
+The threaded CPU backend uses `prange` across T–P states, and CUDA assigns one thread per state. On the 150 × 150 grid, the A10G profile recorded **959 ms in flash** (about 98% of CUDA stage time) and 12.6 ms in phase properties. Flash iteration counts had a median of 21, a 99th percentile of 633 and a maximum of 5,228. The flash kernel used 255 registers and 15,776 bytes of local memory per thread. [CPU batch loop](tppropertygrid/_cpu.py#L191) · [CUDA event timings and resource usage](benchmarks/results/cuda-full-times.json#L125)
 
-1. **Exploit sparse Peng–Robinson binary interactions.** The fugacity calculation
-   evaluates a dense 20 × 20 attraction matrix-vector product. The bundled model
-   has 122 nonzero binary interaction coefficients out of 400. Compute the
-   ideal-mixing contribution with one dot product, then apply the sparse
-   corrections. A local numerical check across all 37,185 active fixture phases
-   found a maximum relative difference of 1.2 × 10⁻¹⁵ in the matrix-vector
-   product. The changed summation order still needs full flash validation.
-   [Fugacity calculation](tppropertygrid/thermo/phase.py#L159) · [Mixing matrix construction](tppropertygrid/cuda/grid_kernels.py#L28)
-2. **Reuse solver evaluations.** Carry the accepted gradient from the
-   tangent-plane-distance line search into the next iteration to save an EOS
-   evaluation. Pass the initial Wilson K values and Rachford–Rice solution into
-   the first split residual, which currently recomputes them. The Wilson
-   estimates bracketed a split for 20,645 of the 22,500 benchmark states in a
-   local calculation. [Line search](tppropertygrid/cuda/flash.py#L352) · [Wilson initialisation](tppropertygrid/cuda/flash.py#L473) · [Split residual](tppropertygrid/cuda/flash.py#L112)
-3. **Move expensive recovery into a second kernel.** Try compacting the states
-   that need recovery into a second launch and writing their results back at
-   their original grid indices. In a local parallel CPU run, 342 states exceeded
-   500 iterations, accounted for 18% of recorded iterations and appeared in 117
-   of 704 contiguous 32-state groups. Use GPU counters to check warp imbalance
-   and whether the common path uses fewer registers and less local memory.
-   [Stability recovery](tppropertygrid/cuda/flash.py#L426) · [A10G kernel resource usage](benchmarks/results/cuda-full-times.json#L137)
-4. **Reduce the cost of Newton Jacobians.** The split Jacobian rebuilds 20
-   residuals, each evaluating the EOS for both phases. For the stability
-   Jacobian, a perturbation changes one unnormalised component, so the
-   matrix-vector product can reuse the base product and one matrix column.
-   Measure how often Newton runs before investing in an analytic Jacobian.
-   [Split Newton](tppropertygrid/cuda/flash.py#L143) · [Stability Newton](tppropertygrid/cuda/flash.py#L275)
+1. **Reuse solver evaluations on CPU and CUDA.** Pass the Wilson K values and Rachford–Rice solution into the first split residual. Carry the fraction, compositions, roots and residual of an accepted extrapolation or Newton step into the next split iteration. Do the same with the fugacity coefficients and distance of an accepted tangent-plane descent step. On CUDA, test preserving the substitution step across a rejected stability Newton attempt, which currently triggers another EOS evaluation. Measure the scratch and local-memory cost of retaining those values. [Wilson initialisation](tppropertygrid/cuda/flash.py#L527) · [Split iteration](tppropertygrid/cuda/flash.py#L208) · [Descent line search](tppropertygrid/cuda/flash.py#L359) · [Stability Newton fallback](tppropertygrid/cuda/flash.py#L454)
 
-Benchmark the sparse EOS calculation and reused solver evaluations independently
-on the same GPU. Compare the warm end-to-end median and `flash_kernel` duration.
-Keep FP64 and the existing convergence criteria, then check full-grid CPU
-parity, solver status and the near-critical recovery cases.
-[Full-grid validation](benchmarks/validate_port.py#L116) · [Near-critical tests](tests/test_cuda_grid.py#L78)
+2. **Measure recovery costs and compact unfinished CUDA states.** Count EOS calls, Newton attempts and descent steps by path. In a local CPU trace of the 22,500-cell grid, Wilson bracketed a split for 20,645 states and 14,675 finished on that path. Stability ran for 7,825 states, of which 32 reached descent. The 342 states above 500 iterations accounted for about 18% of recorded loop iterations and appeared in 117 of 704 consecutive 32-state groups. Profile warp imbalance and local-memory traffic on the GPU before choosing where to split the kernel. At a checkpoint reached by all lanes in the mask, use `ballot_sync` to find unfinished states and `popc` to compute queue offsets, with one atomic reservation per warp that has work to enqueue. Resume those states in a separate kernel and write results to their original grid indices. [Stability recovery](tppropertygrid/cuda/flash.py#L413) · [CUDA dispatch](tppropertygrid/cuda/backend.py#L207)
+
+   If Newton is expensive, test computing the 20 finite-difference Jacobian columns concurrently in the recovery kernel. Each column uses the same base iterate and needs private perturbation and residual scratch. Each split residual evaluates the EOS for both phases. For stability, perturbing one unnormalised component lets the attraction matrix-vector product reuse the base product and one matrix column. Measure how often Newton runs before investing in an analytic Jacobian. [Split Newton](tppropertygrid/cuda/flash.py#L162) · [Stability Newton](tppropertygrid/cuda/flash.py#L305)
+
+3. **Test sparse Peng–Robinson mixing and warp cooperation.** The bundled model has 122 nonzero binary interaction coefficients out of 400. Compute the ideal-mixing contribution with one dot product, then apply the sparse corrections. A local check across all 37,185 active fixture phases found a maximum relative difference of 1.2 × 10⁻¹⁵ in the matrix-vector product. On CPU, retain threading across states when testing the sparse EOS. [Mixing matrix construction](tppropertygrid/cuda/grid_kernels.py#L28) · [Phase EOS](tppropertygrid/thermo/phase.py#L159)
+
+   On CUDA, prototype one warp per state with one lane per component and neutral values in the remaining 12 lanes. Use shuffle reductions for Rachford–Rice sums, mixture parameters and the maximum fugacity residual. After normalising the phase compositions, broadcast both compositions so each component lane can accumulate its liquid and vapour products from the same matrix loads. Lay out the matrix so adjacent lanes read adjacent elements. Solve the cubics in designated lanes and broadcast the roots. Compare this layout with 8- and 16-lane groups that handle multiple components per lane. Benchmark the dense layouts with the same precomputed attraction matrix, then measure the sparse variant separately and validate the changed FP64 summation order through the full flash. [Split residual](tppropertygrid/cuda/flash.py#L125) · [Phase benchmark](benchmarks/benchmark_cuda_phase.py#L63)
+
+4. **Evaluate concurrent stability trials if stability remains costly.** When the initial split is skipped or fails, the four starting compositions can be tested independently. Give each trial private scratch and select the first successful split in the existing trial and scale order. Measure the extra work on states where the serial loop returns after an early success. [Stability trial selection](tppropertygrid/cuda/flash.py#L543)
+
+Benchmark each change independently on the same GPU. Compare median warm end-to-end grid time and total flash time, including queue construction and recovery launches. Speedups for these proposals remain unmeasured. Keep FP64 and the existing convergence criteria. Check solver status, phase counts and identities, fractions, compositions, material balance, fugacity residuals and mixture properties across the full grid against the CPU baseline, including the near-critical recovery cases. Track the 35 existing strict Java discrepancies alongside the checksum. [Full-grid acceptance](benchmarks/results/cuda-full-acceptance.json) · [Near-critical tests](tests/test_cuda_grid.py#L86)
 
 ## CUDA phase evaluation
 
